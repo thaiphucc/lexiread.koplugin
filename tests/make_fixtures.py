@@ -94,6 +94,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--dictd-directory", type=Path, help="include local GNU GCIDE and WordNet samples")
+    parser.add_argument("--words", type=Path, help="extra words to sample from the local dictd data")
     args = parser.parse_args()
     root = args.destination
     root.mkdir(parents=True, exist_ok=True)
@@ -118,6 +119,11 @@ def main() -> None:
     }, "h")
     if args.dictd_directory:
         sample = set(wordlist) | {"bank", "light", "read", "word", "review", "set", "set up", "figure out"}
+        if args.words:
+            sample |= {
+                line.strip().casefold() for line in args.words.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            }
         for basename, title in (("gcide", "GNU GCIDE Test"), ("wn", "Princeton WordNet Test")):
             entries = dictd_sample(args.dictd_directory, basename, sample)
             if not entries:

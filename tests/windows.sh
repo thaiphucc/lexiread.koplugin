@@ -40,6 +40,96 @@ if [[ "$action" == dictionaries ]]; then
     done
     exit 0
 fi
+if [[ "$action" == real-world ]]; then
+    cd "$app"
+    python3 "$root/tests/real_world.py" "$root/.lexiread-local/books"
+    python3 "$root/tests/make_fixtures.py" "$fixtures" \
+        --dictd-directory /usr/share/dictd --words "$root/.lexiread-local/books/real_words.txt"
+    en_en="$root/.lexiread-local/dicts/en-en/en-en"
+    if [[ ! -f "$en_en/en-en.ifo" ]]; then
+        printf 'Missing en-en; run python tools/fetch_dictionary.py\n' >&2
+        exit 2
+    fi
+    names=("en-en" "GNU GCIDE Test" "Princeton WordNet Test")
+    folders=("$en_en" "$fixtures/dictionary-gcide" "$fixtures/dictionary-wn")
+    tmp="$(mktemp)"
+    trap 'rm -f "$tmp"' EXIT
+    checks=0
+    while IFS= read -r word; do
+        [[ -z "$word" ]] && continue
+        for index in "${!names[@]}"; do
+            name="${names[index]}"
+            folder="${folders[index]}"
+            ./sdcv --utf8-input --utf8-output --json-output --non-interactive --exact-search \
+                --data-dir "$folder" -u "$name" -- "$word" > "$tmp"
+            LEXIREAD_PATH="$root/lexiread.koplugin" ./luajit -l setupkoenv -e \
+                'package.path = os.getenv("LEXIREAD_PATH") .. "/?.lua;" .. package.path' \
+                "$root/tests/dictionaries.lua" "$tmp" "$name" "$word"
+            checks=$((checks + 1))
+        done
+    done < "$root/.lexiread-local/books/real_words.txt"
+    while IFS= read -r word; do
+        [[ -z "$word" ]] && continue
+        ./sdcv --utf8-input --utf8-output --json-output --non-interactive --exact-search \
+            --data-dir "$en_en" -u en-en -- "$word" > "$tmp"
+        LEXIREAD_PATH="$root/lexiread.koplugin" ./luajit -l setupkoenv -e \
+            'package.path = os.getenv("LEXIREAD_PATH") .. "/?.lua;" .. package.path' \
+            "$root/tests/dictionaries.lua" "$tmp" en-en "$word"
+        checks=$((checks + 1))
+    done < "$root/.lexiread-local/books/real_inflected.txt"
+    printf 'REAL WORLD PASS: %s checks\n' "$checks"
+    exit 0
+fi
+if [[ "$action" == probe-real ]]; then
+    profile=stock
+    if (( $# > 0 )) && [[ "$1" == stock || "$1" == zenos || "$1" == simpleui ]]; then
+        profile="$1"
+        shift
+    fi
+    book_path="${1:?usage: windows.sh probe-real [profile] <book.epub> <word>}"
+    word="${2:?usage: windows.sh probe-real [profile] <book.epub> <word>}"
+    book_path="$(realpath "$book_path")"
+    [[ -f "$book_path" ]] || { printf 'Missing book: %s\n' "$book_path" >&2; exit 2; }
+    case "$profile" in
+        stock) companion= ;;
+        zenos) companion=zenos ;;
+        simpleui) companion=simpleui ;;
+        *) printf 'Unknown profile: %s\n' "$profile" >&2; exit 2 ;;
+    esac
+    mkdir -p "$HOME/lexiread-test/profiles"
+    KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/$profile-real.XXXXXXXX")"
+    mkdir -p "$KO_HOME"/{patches,plugins,data/dict,books}
+    cp "$root/tests/real_book_probe.lua" "$KO_HOME/patches/2-lexiread-real-book-probe.lua"
+    cp -a "$root/.lexiread-local/dicts/en-en/en-en" "$KO_HOME/data/dict/en-en"
+    cp "$book_path" "$KO_HOME/books/$(basename "$book_path")"
+    cp -a "${LEXIREAD_PLUGIN_SOURCE:-$root/lexiread.koplugin}" "$KO_HOME/plugins/"
+    if [[ -n "$companion" && ! -d "$KO_HOME/plugins/$companion.koplugin" ]]; then
+        python3 -m zipfile -e "$root/.lexiread-local/$companion.koplugin.zip" "$KO_HOME/plugins"
+    fi
+    if [[ "$profile" == zenos ]]; then
+        mkdir -p "$KO_HOME/settings/ZenOS"
+        printf '%s\n' 'return { _meta = { quickstart_shown_for_version = "4.4.1", quickstart_completed = true } }' \
+            > "$KO_HOME/settings/ZenOS/config.lua"
+    elif [[ "$profile" == simpleui ]]; then
+        mkdir -p "$KO_HOME/settings/simpleui"
+        printf '%s\n' 'return { simpleui_onboarding_done = true }' > "$KO_HOME/settings/simpleui/sui_settings.lua"
+    fi
+    export KO_HOME
+    export LEXIREAD_REAL_BOOK_PROBE=1
+    export LEXIREAD_REAL_BOOK_WORD="$word"
+    export LEXIREAD_NATIVE_PROBE_DICT=en-en
+    export LEXIREAD_NATIVE_SCREENSHOTS="$root/.lexiread-local/ux/$(basename "$KO_HOME")"
+    mkdir -p "$LEXIREAD_NATIVE_SCREENSHOTS"
+    cd "$app"
+    log="$LEXIREAD_NATIVE_SCREENSHOTS/probe.log"
+    if ./reader.lua "$KO_HOME/books/$(basename "$book_path")" > "$log" 2>&1; then
+        grep -E 'LEXIREAD REAL BOOK (CHECK|PASS)' "$log"
+    else
+        tail -n 65 "$log" >&2
+        exit 1
+    fi
+    exit 0
+fi
 if (( $# > 0 )); then profile="$1"; shift; fi
 if [[ "$action" == probe ]]; then
     dictionary_name="LexiRead Test English"
@@ -121,6 +211,6 @@ case "$action" in
             exit 1
         fi ;;
     *)
-        printf 'Usage: %s [test [suite] | dictionaries | launch [profile] [book] | probe [profile] [dictionary]]\n' "$0" >&2
+        printf 'Usage: %s [test [suite] | dictionaries | real-world | launch [profile] [book] | probe [profile] [dictionary] | probe-real [profile] <book.epub> <word>\n' "$0" >&2
         exit 2 ;;
 esac
