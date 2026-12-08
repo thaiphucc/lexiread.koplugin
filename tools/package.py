@@ -16,9 +16,13 @@ def package(destination: Path) -> Path:
     entries.append((f"{PLUGIN.name}/LICENSE", ROOT / "LICENSE"))
     with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
         for name, path in entries:
+            # The release is built on Linux but maintained on Windows. Normalize
+            # text bytes and Unix ZIP metadata so both produce the same archive.
+            data = path.read_bytes().replace(b"\r\n", b"\n")
             info = ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.create_system = 3
             info.external_attr = 0o100644 << 16
-            archive.writestr(info, path.read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9)
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
     return output
 
 
