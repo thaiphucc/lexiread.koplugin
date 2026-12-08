@@ -9,14 +9,18 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
-local _ = require("gettext")
+local GetText = require("gettext")
+local _ = GetText
+local N_ = GetText.ngettext
 
 local Compat = require("lexiread/compat")
 local Definitions = require("lexiread/definitions")
 local History = require("lexiread/history")
 local Library = require("lexiread/library")
 local Lookup = require("lexiread/lookup")
+local Navigation = require("lexiread/navigation")
 local Overlay = require("lexiread/overlay")
+local Schedule = require("lexiread/schedule")
 local Store = require("lexiread/store")
 local Words = require("lexiread/words")
 
@@ -28,8 +32,8 @@ local STYLES = { _("Underline"), _("Dotted underline"), _("Gray highlight") }
 local STYLE_IDS = { "underline", "dotted", "gray" }
 local HINT_POSITIONS = { "above", "below" }
 
-function LexiRead:notify(message)
-    UIManager:show(InfoMessage:new{ text = message })
+function LexiRead:notify(message, timeout)
+    UIManager:show(InfoMessage:new{ text = message, timeout = timeout })
 end
 
 function LexiRead:run(action, interactive)
@@ -75,7 +79,8 @@ function LexiRead:attachDictionary(dictionary)
             local lookup_word = { word = word }
             self.count_button.text_func = function()
                 local row = self:getPopupWord(lookup_word)
-                return T(_("Lookups: %1 · Details"), row and row.lookup_count or 0)
+                local count = row and row.lookup_count or 0
+                return T(N_("Word profile · %1 lookup", "Word profile · %1 lookups", count), count)
             end
             return show_dict(dict, word, results, ...)
         end
@@ -91,7 +96,11 @@ function LexiRead:attachDictionary(dictionary)
         end,
         callback = function(popup)
             self:run(function()
-                Library.showProfile(self, Words.key(popup.lookupword or popup.word))
+                local key = Words.key(popup.lookupword or popup.word)
+                -- The profile is a separate sheet; do not leave the native
+                -- dictionary visible but inert behind it.
+                popup:onClose()
+                Library.showProfile(self, key)
             end, true)
         end,
     }
@@ -107,10 +116,14 @@ function LexiRead:attachDictionary(dictionary)
         callback = function(popup)
             self:run(function()
                 local key = Words.key(popup.lookupword or popup.word)
+                local resumes = self:setting("reopen_known", 1) ~= 0
                 self:database():setStatus(key, "known")
                 self.popup_key = nil
                 self:updateMark(key, true)
                 popup:onClose()
+                self:notify(resumes
+                    and _("Help is off for this word. Look it up again to turn it back on.")
+                    or _("Help is off for this word. Turn it back on in My words."), 3)
             end, true)
         end,
     }
@@ -371,7 +384,8 @@ end
 
 function LexiRead:dictionaryMenu()
     local dictionaries = {{
-        text = _("None"), checked_func = function() return self:setting("hint_dictionary", "") == "" end,
+        text = _("None (turn off hints)"),
+        checked_func = function() return self:setting("hint_dictionary", "") == "" end,
         callback = function() self:changeSetting("hint_dictionary", "") end,
     }}
     local seen = {}
@@ -386,83 +400,198 @@ function LexiRead:dictionaryMenu()
             }
         end
     end
+    if #dictionaries == 1 then
+        dictionaries[#dictionaries + 1] = {
+            text = _("No English–English dictionary is enabled"),
+            callback = function()
+                self:notify(_("Enable an English–English dictionary in KOReader's dictionary settings, then reopen this menu."), 3)
+            end,
+        }
+    end
     return dictionaries
 end
 
-function LexiRead:addToMainMenu(items)
-    local thresholds, styles, positions = {}, {}, {}
+function LexiRead:reviewDueCount()
+    local now = os.time()
+    return self:run(function()
+        return self:database():dueCount(now, Schedule.startOfDay(now), Schedule.NEW_PER_DAY)
+    end) or 0
+end
+
+function LexiRead:vocabularyCount()
+    return self:run(function() return self:database():wordCount() end) or 0
+end
+
+function LexiRead:menuState()
+    return {
+        due = self:reviewDueCount(),
+        words = self:vocabularyCount(),
+        has_document = self.document ~= nil,
+        dictionary = self:hintDictionary() or "",
+        overlay_enabled = self:setting("overlay_enabled", 1),
+        overlay_hints = self:setting("overlay_hints", 1),
+        overlay_underline = self:setting("overlay_underline", 1),
+        hint_position = self:setting("hint_position", 1),
+        threshold = self:setting("lookup_threshold", 3),
+        mark_style = self:setting("overlay_style", 1),
+        reopen_known = self:setting("reopen_known", 1),
+    }
+end
+
+function LexiRead:wordwiseState()
+    return Navigation.wordwise_state({
+        dictionary = self:hintDictionary() or "",
+        overlay_enabled = self:setting("overlay_enabled", 1),
+    })
+end
+
+function LexiRead:thresholdMenu()
+    local rows = {}
     for _, threshold in ipairs({ 1, 2, 3, 5, 10 }) do
-        thresholds[#thresholds + 1] = {
+        rows[#rows + 1] = {
             text = tostring(threshold),
             checked_func = function() return self:setting("lookup_threshold", 3) == threshold end,
             callback = function() self:changeSetting("lookup_threshold", threshold) end,
         }
     end
+    return rows
+end
+
+function LexiRead:styleMenu()
+    local rows = {}
     for index, label in ipairs(STYLES) do
-        styles[#styles + 1] = {
+        rows[#rows + 1] = {
             text = label,
             checked_func = function() return self:setting("overlay_style", 1) == index end,
             callback = function() self:changeSetting("overlay_style", index) end,
         }
     end
+    return rows
+end
+
+function LexiRead:positionMenu()
+    local rows = {}
     for index, label in ipairs({ _("Above the word"), _("Below the word") }) do
-        positions[#positions + 1] = {
+        rows[#rows + 1] = {
             text = label,
             checked_func = function() return self:setting("hint_position", 1) == index end,
             callback = function() self:changeSetting("hint_position", index) end,
         }
     end
-    local function toggle(label, key, default)
-        return {
-            text = label,
-            checked_func = function() return self:setting(key, default) == 1 end,
-            callback = function() self:changeSetting(key, 1 - self:setting(key, default)) end,
-        }
+    return rows
+end
+
+function LexiRead:toggleItem(row, key, default)
+    return {
+        text = row.text,
+        checked_func = function() return self:setting(key, default) == 1 end,
+        callback = function() self:changeSetting(key, 1 - self:setting(key, default)) end,
+    }
+end
+
+function LexiRead:wordwiseMenu(rows)
+    local menu = {}
+    for _, row in ipairs(rows) do
+        local item
+        if row.id == "show_wordwise" then
+            item = self:toggleItem(row, "overlay_enabled", 1)
+        elseif row.id == "dictionary" then
+            item = {
+                text = row.text,
+                mandatory_func = function() return self:hintDictionary() or _("Choose") end,
+                sub_item_table_func = function() return self:dictionaryMenu() end,
+            }
+        elseif row.id == "show_hints" then
+            item = self:toggleItem(row, "overlay_hints", 1)
+        elseif row.id == "position" then
+            item = {
+                text = row.text,
+                mandatory_func = function()
+                    return self:setting("hint_position", 1) == 2 and _("Below") or _("Above")
+                end,
+                sub_item_table = self:positionMenu(),
+            }
+        elseif row.id == "threshold" then
+            item = {
+                text = row.text,
+                mandatory_func = function() return tostring(self:setting("lookup_threshold", 3)) end,
+                sub_item_table = self:thresholdMenu(),
+            }
+        elseif row.id == "mark_words" then
+            item = self:toggleItem(row, "overlay_underline", 1)
+        elseif row.id == "mark_style" then
+            item = {
+                text = row.text,
+                mandatory_func = function()
+                    return STYLES[self:setting("overlay_style", 1)] or STYLES[1]
+                end,
+                sub_item_table = self:styleMenu(),
+            }
+        elseif row.id == "resume" then
+            item = self:toggleItem(row, "reopen_known", 1)
+        end
+        if item then menu[#menu + 1] = item end
+    end
+    return menu
+end
+
+function LexiRead:historyMenu(rows)
+    local menu = {}
+    for _, row in ipairs(rows) do
+        if row.id == "import" then
+            menu[#menu + 1] = {
+                text = row.text,
+                callback = function() self:run(function() self:importHistory() end, true) end,
+            }
+        elseif row.id == "build" then
+            menu[#menu + 1] = {
+                text = row.text,
+                enabled_func = function() return self.document ~= nil end,
+                callback = function() self:run(function() self:prepareDefinitions() end, true) end,
+            }
+        end
+    end
+    return menu
+end
+
+function LexiRead:addToMainMenu(items)
+    local state = self:menuState()
+    local model = Navigation.root(state)
+    local root = {}
+    for _, row in ipairs(model) do
+        local item
+        if row.id == "review" then
+            item = {
+                text = row.text, mandatory = row.mandatory,
+                callback = function() self:run(function() require("lexiread/review").show(self) end, true) end,
+            }
+        elseif row.id == "words" then
+            item = {
+                text = row.text, mandatory = row.mandatory,
+                callback = function() self:run(function() Library.show(self) end, true) end,
+            }
+        elseif row.id == "book" then
+            item = {
+                text = row.text, mandatory = row.mandatory,
+                enabled_func = function() return self.document ~= nil end,
+                callback = function() self:run(function() require("lexiread/bookstats").show(self) end, true) end,
+            }
+        elseif row.id == "wordwise" then
+            item = {
+                text = row.text,
+                mandatory_func = function() return self:wordwiseState() end,
+                sub_item_table = self:wordwiseMenu(row.children),
+            }
+        elseif row.id == "history" then
+            item = { text = row.text, sub_item_table = self:historyMenu(row.children) }
+        end
+        if item then root[#root + 1] = item end
     end
     items.lexiread = {
         text = _("LexiRead"),
         sorting_hint = "tools",
-        sub_item_table = {
-            {
-                text = _("This book"),
-                enabled_func = function() return self.document ~= nil end,
-                callback = function() self:run(function() require("lexiread/bookstats").show(self) end, true) end,
-            },
-            {
-                text = _("Vocabulary library"),
-                callback = function() self:run(function() Library.show(self) end, true) end,
-            },
-            {
-                text = _("Review"),
-                callback = function() self:run(function() require("lexiread/review").show(self) end, true) end,
-            },
-            {
-                text = _("Reading assistance"),
-                sub_item_table = {
-                    toggle(_("Show assistance in EPUBs"), "overlay_enabled", 1),
-                    { text = _("Minimum lookups"), sub_item_table = thresholds },
-                    toggle(_("Show Word Wise hints"), "overlay_hints", 1),
-                    { text = _("Word Wise position"), sub_item_table = positions },
-                    toggle(_("Underline or highlight words"), "overlay_underline", 1),
-                    { text = _("Mark style"), sub_item_table = styles },
-                    toggle(_("Resume assistance when looked up again"), "reopen_known", 1),
-                },
-            },
-            {
-                text = _("Dictionaries and history"),
-                sub_item_table = {{
-                    text = _("English–English dictionary"),
-                    sub_item_table_func = function() return self:dictionaryMenu() end,
-                }, {
-                    text = _("Import KOReader dictionary history"),
-                    callback = function() self:run(function() self:importHistory() end, true) end,
-                }, {
-                    text = _("Prepare hints and cards from saved lookups"),
-                    enabled_func = function() return self.document ~= nil end,
-                    callback = function() self:run(function() self:prepareDefinitions() end, true) end,
-                }},
-            },
-        },
+        mandatory = state.due > 0 and T(_("%1 due"), state.due) or nil,
+        sub_item_table = root,
     }
 end
 

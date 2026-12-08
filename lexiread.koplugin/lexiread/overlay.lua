@@ -12,7 +12,7 @@ local MAX_WORDS_SCANNED = 1400
 local MAX_MARKED_WORDS = 24
 local MAX_HINT_BYTES = 160
 local MAX_LAYOUT_PIXELS = 240000
-local HINT_FONT_SIZES = { 14, 12, 10 }
+local HINT_FONT_SIZES = { 16, 14, 12 }
 
 function Overlay.new(document, color, thickness, on_error)
     return setmetatable({
@@ -216,7 +216,7 @@ function Overlay:placeHint(mark, source, limits, obstacles, budget)
     local max_width = math.min(limits.width / 2, anchor.w + anchor.h * 6)
     local best
     for _, face in ipairs(self.faces) do
-        if face.size <= anchor.h * 0.65 then
+        if face.size <= anchor.h * 0.75 then
             local text, size = fitHint(face, mark.hint_text, max_width)
             if text and size and size.h > 0 then
                 if text == mark.hint_text then

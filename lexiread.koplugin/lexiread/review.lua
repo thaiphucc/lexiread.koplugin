@@ -4,22 +4,27 @@ local UIManager = require("ui/uimanager")
 local _ = require("gettext")
 
 local FSRS = require("lexiread/fsrs")
+local Schedule = require("lexiread/schedule")
 local Review = {}
 local Session = {}
 Session.__index = Session
 
-local NEW_PER_DAY = 20
 local PAGE_SIZE = 50
+local DAY = 24 * 60 * 60
 local ratings = { _("Again"), _("Hard"), _("Good"), _("Easy") }
 
-local function startOfDay(now)
-    local calendar = os.date("*t", now)
-    calendar.hour, calendar.min, calendar.sec, calendar.isdst = 0, 0, 0, nil
-    return os.time(calendar)
+local function intervalLabel(card, rating, now)
+    local ok, schedule = pcall(FSRS.schedule, card, rating, now)
+    if not ok or type(schedule.due_at) ~= "number" then return end
+    local delay = math.max(0, schedule.due_at - now)
+    if delay < DAY then
+        return T(_("%1m"), math.max(1, math.floor(delay / 60 + 0.5)))
+    end
+    return T(_("%1d"), math.max(1, math.floor(delay / DAY + 0.5)))
 end
 
 local function answerFor(card)
-    local sections = { card.label, card.definition ~= "" and card.definition or _("No definition saved.") }
+    local sections = { card.definition ~= "" and card.definition or _("No definition saved.") }
     if card.dictionary and card.dictionary ~= "" then
         sections[#sections + 1] = T(_("From %1"), card.dictionary)
     end
@@ -35,17 +40,42 @@ function Session:close()
     if viewer then UIManager:close(viewer) end
 end
 
+function Session:showEmpty()
+    local text
+    if not self.plugin:hintDictionary() then
+        text = _("No cards yet.\n\nChoose an English–English dictionary under Word Wise, then look up a word a few times.")
+    elseif self.store:cardCount() == 0 then
+        text = _("No cards yet.\n\nWords enter Review after you look them up several times and a dictionary definition is saved.")
+    else
+        text = _("No cards are due.\n\nCome back when the next card is scheduled.")
+    end
+    local viewer
+    viewer = TextViewer:new{
+        title = _("Review"),
+        text = text,
+        buttons_table = {{ { text = _("Close"), callback = function() UIManager:close(viewer) end } }},
+        close_callback = function()
+            if self.viewer == viewer then self.viewer = nil end
+        end,
+    }
+    self:close()
+    self.viewer = viewer
+    UIManager:show(viewer)
+end
+
 function Session:nextCard()
     self.position = self.position + 1
     if self.position > #self.cards then
         local now = os.time()
-        self.cards = self.store:dueCards(now, startOfDay(now), NEW_PER_DAY, PAGE_SIZE)
+        self.cards = self.store:dueCards(now, Schedule.startOfDay(now), Schedule.NEW_PER_DAY, PAGE_SIZE)
         self.position = 1
     end
     if self.cards[self.position] then
         self:showCard(false)
+    elseif self.graded > 0 then
+        self.plugin:notify(T(_("Review complete — %1 cards."), self.graded), 3)
     else
-        self.plugin:notify(_("No cards are due for review."))
+        self:showEmpty()
     end
 end
 
@@ -54,9 +84,10 @@ function Session:grade(card, rating)
     local saved = self.store:gradeCard(card, rating, now, FSRS.schedule(card, rating, now))
     self:close()
     if saved then
+        self.graded = self.graded + 1
         self:nextCard()
     else
-        self.plugin:notify(_("This card changed. Open vocabulary review to refresh the queue."))
+        self.plugin:notify(_("This card changed. Reopen Review to refresh the queue."), 3)
     end
 end
 
@@ -73,18 +104,19 @@ function Session:showCard(revealed)
     end
     local buttons
     if revealed then
+        local now = os.time()
         local function gradeButton(rating)
-            return button(ratings[rating], function() self:grade(card, rating) end)
+            local interval = intervalLabel(card, rating, now)
+            local label = interval and T(_("%1 · %2"), ratings[rating], interval) or ratings[rating]
+            return button(label, function() self:grade(card, rating) end)
         end
         buttons = { { gradeButton(1), gradeButton(2) }, { gradeButton(3), gradeButton(4) } }
     else
-        buttons = { { button(_("Reveal answer"), function() self:showCard(true) end) } }
+        buttons = { { button(_("Show meaning"), function() self:showCard(true) end) } }
     end
 
-    -- Use the plain-text path of the native scrollable viewer.
-    -- https://github.com/koreader/koreader/blob/v2026.07.1/frontend/ui/widget/textviewer.lua
     viewer = TextViewer:new{
-        title = _("Vocabulary review"),
+        title = T(_("Review · %1 of %2"), self.position, #self.cards),
         text = revealed and answerFor(card) or card.label,
         buttons_table = buttons,
         close_callback = function()
@@ -97,7 +129,9 @@ function Session:showCard(revealed)
 end
 
 function Review.show(plugin)
-    local session = setmetatable({ plugin = plugin, store = plugin:database(), cards = {}, position = 0 }, Session)
+    local session = setmetatable({
+        plugin = plugin, store = plugin:database(), cards = {}, position = 0, graded = 0,
+    }, Session)
     session:nextCard()
 end
 

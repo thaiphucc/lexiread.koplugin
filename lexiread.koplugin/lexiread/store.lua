@@ -282,6 +282,10 @@ function Store:wordCount()
     return self:query("SELECT COUNT(*) AS total FROM words;")[1].total
 end
 
+function Store:cardCount()
+    return self:query("SELECT COUNT(*) AS total FROM cards;")[1].total
+end
+
 function Store:dueCount(now, day_start, max_new)
     local row = self:query([[
         WITH ready AS (

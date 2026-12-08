@@ -221,7 +221,7 @@ do
     overlay:configure(true, nil, { haven = "a refuge" }, "above")
     local bb = destination()
     overlay:paintTo(bb, 3, 2)
-    assert(bb.hints[1].w == 56, "Use the largest hint font that fits")
+    assert(bb.hints[1].w == 64, "Use the largest hint font that fits")
 end
 
 do

@@ -118,7 +118,8 @@ end
 local function buttonByText(widget, label)
     for _, row in ipairs(widget.buttons_table or {}) do
         for _, button in ipairs(row) do
-            if button.text == label then return button end
+            if button.text == label or (type(button.text) == "string"
+                and button.text:find(label, 1, true)) then return button end
         end
     end
 end
@@ -128,6 +129,11 @@ local function widgetTitled(title, description)
         local top = UIManager:getTopmostVisibleWidget()
         if top and top.title == title then return top end
     end, visibleWidget)
+end
+
+local function dismissInfoMessage()
+    local top = UIManager:getTopmostVisibleWidget()
+    if top and type(top.text) == "string" and top.timeout then UIManager:close(top) end
 end
 
 local function run()
@@ -192,10 +198,14 @@ local function run()
     end)
     screenshot("02-word-profile")
     profileButton(profile, _("Close")).callback()
+    ui.highlight:clear()
+    popup = holdLookup()
+    known_button = assert(popup.button_table:getButtonById("lexiread_known"), "Mark-known popup button missing after profile")
     known_button:onTapSelectButton()
     assert(store:getWord(WORD).status == "known", "Mark-known popup button did not change status")
     assert(not overlay.eligible[WORD], "Known word is still eligible for a mark")
     assert(UIManager:getTopmostVisibleWidget() ~= popup, "Mark-known popup did not close")
+    dismissInfoMessage()
     ui.highlight:clear()
     UIManager:forceRePaint()
     assert(not markFor(overlay, false), "Known word still has a painted mark")
@@ -212,13 +222,12 @@ local function run()
     -- missed its automatic card; resuming from the profile must re-check it.
     store:write("DELETE FROM cards WHERE word_key = ?", WORD)
     assert(not store:query("SELECT 1 FROM cards WHERE word_key = ?", WORD)[1], "Card setup failed")
-    profileButton(profile, _("Resume reading help")).callback()
+    profileButton(profile, _("Start helping again")).callback()
     assert(store:getWord(WORD).status == "tracked", "Word profile did not resume tracking")
     assert(store:query("SELECT 1 FROM cards WHERE word_key = ?", WORD)[1],
         "Resuming did not recreate the missed card")
     profile = assert(UIManager:getTopmostVisibleWidget(), "Reactivated profile did not open")
     profileButton(profile, _("Close")).callback()
-    popup:onClose()
     ui.highlight:clear()
     logger.info("LEXIREAD NATIVE CHECK", "automatic resumption disabled, manual resumption via word profile")
 
@@ -227,6 +236,7 @@ local function run()
     known_button = assert(popup.button_table:getButtonById("lexiread_known"), "Resumed word lacks the mark-known button")
     known_button:onTapSelectButton()
     assert(store:getWord(WORD).status == "known", "Second mark-known action did not change status")
+    dismissInfoMessage()
     ui.highlight:clear()
     popup = holdLookup()
     assert(store:getWord(WORD).status == "tracked", "A lookup did not resume tracking while the setting was on")
@@ -333,19 +343,22 @@ local function run()
     UIManager:forceRePaint()
 
     require("lexiread/library").show(plugin)
-    local library = widgetTitled(_("Vocabulary library"), "Vocabulary library screen")
+    local library = widgetTitled(_("My words"), "My words screen")
     screenshot("08-library")
     UIManager:close(library)
     UIManager:forceRePaint()
 
     require("lexiread/review").show(plugin)
-    local review = widgetTitled(_("Vocabulary review"), "Vocabulary review screen")
+    local review = waitFor("Review screen", 5, function()
+        local top = UIManager:getTopmostVisibleWidget()
+        if top and type(top.title) == "string" and top.title:find("^Review") then return top end
+    end, visibleWidget)
     screenshot("09-review")
-    local reveal = assert(buttonByText(review, _("Reveal answer")), "Review reveal button missing")
+    local reveal = assert(buttonByText(review, _("Show meaning")), "Review reveal button missing")
     reveal.callback()
     local answer = waitFor("review answer", 3, function()
         local top = UIManager:getTopmostVisibleWidget()
-        if top and top ~= review and top.title == _("Vocabulary review") then return top end
+        if top and top ~= review and type(top.title) == "string" and top.title:find("^Review") then return top end
     end, visibleWidget)
     screenshot("10-review-answer")
     local grade = assert(buttonByText(answer, _("Good")), "Review grade button missing")

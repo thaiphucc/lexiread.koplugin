@@ -146,6 +146,7 @@ local function testDefinitionsAndReviews()
     db:createEligibleCards(1, "Another dictionary", 120)
     assert(#db:dueCards(119, 100, 3, 10) == 0 and #db:dueCards(120, 100, 3, 10) == 3)
     assert(db:dueCount(120, 100, 3) == 3)
+    assert(db:cardCount() == 3)
     due = db:dueCards(120, 100, 1, 10)
     local card = due[1]
     assert(#due == 1 and card.definition == "First letter\nA second sense" and card.dictionary == source)
