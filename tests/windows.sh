@@ -137,8 +137,12 @@ if [[ "$action" == probe-real ]]; then
     cp -a "$root/.lexiread-local/dicts/en-en/en-en" "$KO_HOME/data/dict/en-en"
     cp "$book_path" "$KO_HOME/books/$(basename "$book_path")"
     cp -a "${LEXIREAD_PLUGIN_SOURCE:-$root/lexiread.koplugin}" "$KO_HOME/plugins/"
+    companion_zip="$root/.lexiread-local/$companion.koplugin.zip"
+    if [[ "$companion" == zenos && -n "${LEXIREAD_ZENOS_ZIP:-}" ]]; then
+        companion_zip="$LEXIREAD_ZENOS_ZIP"
+    fi
     if [[ -n "$companion" && ! -d "$KO_HOME/plugins/$companion.koplugin" ]]; then
-        python3 -m zipfile -e "$root/.lexiread-local/$companion.koplugin.zip" "$KO_HOME/plugins"
+        python3 -m zipfile -e "$companion_zip" "$KO_HOME/plugins"
     fi
     if [[ "$profile" == zenos ]]; then
         mkdir -p "$KO_HOME/settings/ZenOS"
@@ -172,6 +176,7 @@ if [[ "$action" == probe ]]; then
             html) dictionary_name="LexiRead Test HTML" ;;
             gcide) dictionary_name="GNU GCIDE Test" ;;
             wordnet) dictionary_name="Princeton WordNet Test" ;;
+            bundled) dictionary_name="lexiread-hints" ;;
             *) dictionary_name="$1" ;;
         esac
         shift
@@ -187,6 +192,10 @@ case "$profile" in
     simpleui) companion=simpleui ;;
     *) printf 'Unknown profile: %s\n' "$profile" >&2; exit 2 ;;
 esac
+companion_zip="$root/.lexiread-local/$companion.koplugin.zip"
+if [[ "$companion" == zenos && -n "${LEXIREAD_ZENOS_ZIP:-}" ]]; then
+    companion_zip="$LEXIREAD_ZENOS_ZIP"
+fi
 
 if [[ "$book" != first && "$book" != second ]]; then
     printf 'Choose first or second EPUB.\n' >&2
@@ -204,6 +213,10 @@ if [[ "$action" == probe ]]; then
     if [[ "$dictionary_name" == "en-en" ]]; then
         export LEXIREAD_NATIVE_PROBE_DEFINITION="A difficult question or riddle"
         export LEXIREAD_NATIVE_PROBE_HINT="A difficult question or riddle"
+    fi
+    if [[ "$dictionary_name" == "lexiread-hints" ]]; then
+        export LEXIREAD_NATIVE_PROBE_DEFINITION="confusing problem or puzzle"
+        export LEXIREAD_NATIVE_PROBE_HINT="confusing problem or puzzle"
     fi
     export LEXIREAD_NATIVE_SCREENSHOTS="$root/.lexiread-local/ux/$(basename "$KO_HOME")"
     mkdir -p "$LEXIREAD_NATIVE_SCREENSHOTS"
@@ -228,7 +241,7 @@ cp "$fixtures/"*.epub "$KO_HOME/books/"
 plugin_source="${LEXIREAD_PLUGIN_SOURCE:-$root/lexiread.koplugin}"
 cp -a "$plugin_source" "$KO_HOME/plugins/"
 if [[ -n "$companion" && ! -d "$KO_HOME/plugins/$companion.koplugin" ]]; then
-    python3 -m zipfile -e "$root/.lexiread-local/$companion.koplugin.zip" "$KO_HOME/plugins"
+    python3 -m zipfile -e "$companion_zip" "$KO_HOME/plugins"
 fi
 
 case "$action" in

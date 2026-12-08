@@ -2,7 +2,7 @@ local old_path = package.path
 package.path = "./lexiread.koplugin/?.lua;" .. old_path
 local saved_modules = {}
 local mocked_modules = { "ffi/util", "ui/font", "ui/rendertext", "util", "lexiread/overlay" }
-for _, name in ipairs(mocked_modules) do saved_modules[name] = package.loaded[name] end
+for name_index, name in ipairs(mocked_modules) do saved_modules[name] = package.loaded[name] end
 package.loaded["lexiread/overlay"] = nil
 
 local font_loads = 0
@@ -42,7 +42,7 @@ package.loaded["ui/rendertext"] = {
 }
 
 local Overlay = require("lexiread/overlay")
-for _, name in ipairs(mocked_modules) do package.loaded[name] = saved_modules[name] end
+for name_index, name in ipairs(mocked_modules) do package.loaded[name] = saved_modules[name] end
 package.path = old_path
 
 local start_word = "/body/p/text().2"
@@ -245,11 +245,14 @@ do
     overlay:configure(true, nil, { haven = "a very long definition that will not fit" }, "above")
     local bb = destination()
     overlay:paintTo(bb, 3, 2)
-    local hint = assert(bb.hints[1], "A long hint should be truncated, not dropped")
-    assert(hint.w <= 75, "The truncated hint must fit the available width")
-    assert(hint.text:find("%.%.%.$"), "The truncated hint should end with an ellipsis")
-    assert(#hint.text < #"a very long definition that will not fit")
-    assert(overlay:hit(hint.x, hint.y), "The truncated hint stays tappable")
+    assert(#bb.hints == 0, "A complete hint that does not fit must stay absent")
+    assert(overlay:hit(52, 55) == nil, "An absent hint must not leave a tap target")
+
+    overlay:configure(true, "solid", { haven = "a very long definition that will not fit" }, "above")
+    bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0 and #bb.rectangles == 2, "The configured word mark must remain without a hint")
+    assert(overlay:hit(52, 55).key == "haven", "A marked word stays actionable without a hint")
 end
 
 do

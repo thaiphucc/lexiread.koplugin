@@ -15,6 +15,8 @@ local N_ = _.ngettext
 local Compat = require("lexiread/compat")
 local Definitions = require("lexiread/definitions")
 local History = require("lexiread/history")
+local Hints = require("lexiread/hints")
+local Hub = require("lexiread/hub")
 local Library = require("lexiread/library")
 local Lookup = require("lexiread/lookup")
 local Navigation = require("lexiread/navigation")
@@ -54,6 +56,15 @@ end
 
 function LexiRead:init()
     self.settings_dir = DataStorage:getSettingsDir()
+    self.plugin_root = require("lexiread/update/install").root_from_source(debug.getinfo(1, "S").source)
+    if not self.version then
+        local meta
+        if self.plugin_root then
+            local ok, loaded = pcall(dofile, self.plugin_root .. "/_meta.lua")
+            if ok and type(loaded) == "table" then meta = loaded end
+        end
+        self.version = meta and meta.version or nil
+    end
     self.ui.menu:registerToMainMenu(self)
     if self.document and self.ui.dictionary then
         self:attachDictionary(self.ui.dictionary)
@@ -74,6 +85,7 @@ function LexiRead:attachDictionary(dictionary)
     local show_dict = self.original_show_dict
     if show_dict then
         self.show_wrapper = function(dict, word, results, ...)
+            Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID)
             self:cacheDefinition(word, results)
             local lookup_word = { word = word }
             self.count_button.text_func = function()
@@ -173,25 +185,68 @@ end
 
 function LexiRead:hintDictionary()
     local source = self:database():getSetting("hint_dictionary")
-    if not source or source == "" then return end
+    if source == nil then
+        -- First run: the bundled glossary is the default source. An explicit
+        -- empty string still means the user turned hints off.
+        source = Hints.SOURCE
+        self:database():setSetting("hint_dictionary", source)
+    end
+    if source == "" or source == Hints.SOURCE then return source ~= "" and source or nil end
     if not self.dictionary then return source end
     for name_index, name in ipairs(self.dictionary.enabled_dict_names or {}) do
         if name == source then return source end
     end
 end
 
-function LexiRead:createCards(key)
-    local store = self:database()
+function LexiRead:hintFor(key)
     local source = self:hintDictionary()
-    if source then
-        store:createEligibleCards(store:getSetting("lookup_threshold") or 3, source, os.time(), key)
+    if not source then return end
+    if source == Hints.SOURCE then
+        local hint = Hints.lookup(key)
+        if hint then return hint, Hints.SOURCE end
+        return
+    end
+    local hint = self:database():wordHint(key, source)
+    if hint and Definitions.conciseHint(hint, key) then return hint, source end
+end
+
+function LexiRead:saveBundledDefinitions(key)
+    local store = self:database()
+    local threshold = store:getSetting("lookup_threshold") or 3
+    local rows
+    if key then
+        local word = store:getWord(key)
+        if not word or word.status ~= "tracked" then return end
+        -- Persist the one word the user just looked up. Threshold controls
+        -- marks/cards; the saved definition is useful immediately in Profile.
+        rows = { { key = key } }
+    else
+        rows = store:query([[SELECT key FROM words
+            WHERE status = 'tracked' AND lookup_count >= ?
+              AND NOT EXISTS (SELECT 1 FROM definitions
+                              WHERE word_key = words.key AND dictionary = ?);]], threshold, Hints.SOURCE)
+    end
+    for row_index, row in ipairs(rows) do
+        local hint = Hints.lookup(row.key)
+        if hint then store:saveDefinition(row.key, Hints.SOURCE, hint, hint) end
     end
 end
 
-function LexiRead:prepareDefinitions()
-    if not self.dictionary or not self.dictionary.rawSdcv or self.definition_job then return end
+function LexiRead:createCards(key)
+    local store = self:database()
     local source = self:hintDictionary()
     if not source then return end
+    if source == Hints.SOURCE then self:saveBundledDefinitions(key) end
+    store:createEligibleCards(store:getSetting("lookup_threshold") or 3, source, os.time(), key)
+end
+
+function LexiRead:prepareDefinitions()
+    -- Create cards for definitions left by an interrupted earlier job. This
+    -- also persists bundled hints before the native-dictionary batch path.
+    self:createCards()
+    if not self.dictionary or not self.dictionary.rawSdcv or self.definition_job then return end
+    local source = self:hintDictionary()
+    if not source or source == Hints.SOURCE then return end
     local store = self:database()
     local threshold = store:getSetting("lookup_threshold") or 3
     local cursor = ""
@@ -214,8 +269,6 @@ function LexiRead:prepareDefinitions()
                         if definition then store:saveDefinition(row.key, source, definition, hint) end
                     end
                 end)
-                self:createCards()
-                self:refreshOverlay(true)
                 return following
             end, true)
             if self.definition_job ~= token then return end
@@ -225,6 +278,8 @@ function LexiRead:prepareDefinitions()
             else
                 self.definition_job = nil
                 self.definition_step = nil
+                self:createCards()
+                self:refreshOverlay(true)
             end
         end)
     end
@@ -249,7 +304,18 @@ end
 
 function LexiRead:onReaderReady()
     Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID)
+    if not self.update_startup_checked then
+        self.update_startup_checked = true
+        self:run(function() require("lexiread/update/ui").startup(self) end)
+        self:run(function() require("lexiread/update/ui").maybe_auto(self) end)
+    end
     self:run(function() self:database() end)
+    if self:hintDictionary() == Hints.SOURCE and not self.bundled_hints_ready then
+        self:run(function()
+            self:createCards()
+            self.bundled_hints_ready = true
+        end)
+    end
     if not self.ui.rolling or not self.view.registerViewModule
         or not self.document.file:lower():match("%.epub$") then return end
 
@@ -282,7 +348,14 @@ function LexiRead:refreshOverlay(redraw)
     local source = self:hintDictionary()
     local style = store:getSetting("overlay_underline") ~= 0 and STYLE_IDS[store:getSetting("overlay_style") or 1]
     local hint_position = store:getSetting("overlay_hints") ~= 0 and HINT_POSITIONS[store:getSetting("hint_position") or 1]
-    self.overlay:configure(enabled, style or nil, enabled and store:eligible(self.threshold, source) or {}, hint_position or nil)
+    local eligible = {}
+    if enabled then
+        for key in pairs(store:eligible(self.threshold, source)) do
+            -- Keep the mark even when no complete hint is available.
+            eligible[key] = self:hintFor(key) or true
+        end
+    end
+    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil)
     if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
 end
 
@@ -291,8 +364,7 @@ function LexiRead:updateMark(key, redraw)
     local row = self:database():getWord(key)
     local marker
     if row and row.status == "tracked" and row.lookup_count >= self.threshold then
-        local source = self:hintDictionary()
-        marker = source and self:database():wordHint(key, source) or true
+        marker = self:hintFor(key) or true
     end
     if self.overlay.eligible[key] == marker then return end
     self.overlay.eligible[key] = marker
@@ -336,6 +408,7 @@ function LexiRead:onCloseDocument()
 end
 
 function LexiRead:onCloseWidget()
+    Hints.close()
     local store = self.store
     self.store = nil
     if store then self:run(function() store:close() end) end
@@ -388,11 +461,20 @@ function LexiRead:changeSetting(key, value)
 end
 
 function LexiRead:dictionaryMenu()
-    local dictionaries = {{
-        text = _("None (turn off hints)"),
-        checked_func = function() return self:setting("hint_dictionary", "") == "" end,
-        callback = function() self:changeSetting("hint_dictionary", "") end,
-    }}
+    local dictionaries = {
+        {
+            text = _("LexiRead glossary (built in)"),
+            keep_open = true,
+            checked_func = function() return self:setting("hint_dictionary", "") == Hints.SOURCE end,
+            callback = function() self:changeSetting("hint_dictionary", Hints.SOURCE) end,
+        },
+        {
+            text = _("None (turn off hints)"),
+            keep_open = true,
+            checked_func = function() return self:setting("hint_dictionary", "") == "" end,
+            callback = function() self:changeSetting("hint_dictionary", "") end,
+        },
+    }
     local seen = {}
     local dictionary = self.dictionary or self.ui.dictionary
     for name_index, name in ipairs(dictionary and dictionary.enabled_dict_names or {}) do
@@ -400,12 +482,13 @@ function LexiRead:dictionaryMenu()
             seen[name] = true
             dictionaries[#dictionaries + 1] = {
                 text = name,
+                keep_open = true,
                 checked_func = function() return self:setting("hint_dictionary", "") == name end,
                 callback = function() self:changeSetting("hint_dictionary", name) end,
             }
         end
     end
-    if #dictionaries == 1 then
+    if #dictionaries == 2 then
         dictionaries[#dictionaries + 1] = {
             text = _("No English–English dictionary is enabled"),
             callback = function()
@@ -416,11 +499,60 @@ function LexiRead:dictionaryMenu()
     return dictionaries
 end
 
+function LexiRead:lexireadHubItems()
+    local state = self:menuState()
+    local model = Navigation.root(state)
+    local items = {}
+    local function add(id, text, callback, enabled, disabled_text)
+        items[#items + 1] = {
+            id = id, text = text, callback = callback,
+            enabled = enabled ~= false, disabled_text = disabled_text,
+        }
+    end
+    for row_index, row in ipairs(model) do
+        if row.id == "review" then
+            add(row.id, Navigation.menu_text(row), function()
+                require("lexiread/review").show(self)
+            end)
+        elseif row.id == "words" then
+            add(row.id, Navigation.menu_text(row), function()
+                Library.show(self)
+            end)
+        elseif row.id == "book" then
+            add(row.id, Navigation.menu_text(row), function()
+                require("lexiread/bookstats").show(self)
+            end, row.enabled, _("Open a book to see its lookups."))
+        elseif row.id == "wordwise" then
+            add(row.id, Navigation.menu_text(row), function()
+                self:showWordWiseMenu()
+            end)
+        elseif row.id == "history" then
+            add(row.id, row.text, function()
+                self:showHistoryMenu()
+            end)
+        elseif row.id == "about" then
+            add(row.id, row.text, function()
+                require("lexiread/update/ui").showAbout(self)
+            end)
+        end
+    end
+    return items
+end
+
+function LexiRead:showLexiReadMenu()
+    return Hub.show(self)
+end
+
 function LexiRead:reviewDueCount()
     local now = os.time()
     return self:run(function()
         return self:database():dueCount(now, Schedule.startOfDay(now), Schedule.NEW_PER_DAY)
     end) or 0
+end
+
+function LexiRead:newCardsWaiting()
+    local now = os.time()
+    return self:run(function() return self:database():newCardsWaiting(now) end) or 0
 end
 
 function LexiRead:vocabularyCount()
@@ -430,6 +562,7 @@ end
 function LexiRead:menuState()
     return {
         due = self:reviewDueCount(),
+        waiting = self:newCardsWaiting(),
         words = self:vocabularyCount(),
         has_document = self.document ~= nil,
         dictionary = self:hintDictionary() or "",
@@ -451,11 +584,21 @@ function LexiRead:wordwiseState()
     })
 end
 
+function LexiRead:wordwiseSettingsState()
+    return {
+        dictionary = self:hintDictionary() or "",
+        overlay_enabled = self:setting("overlay_enabled", 1),
+        overlay_hints = self:setting("overlay_hints", 1),
+        overlay_underline = self:setting("overlay_underline", 1),
+    }
+end
+
 function LexiRead:thresholdMenu()
     local rows = {}
     for threshold_index, threshold in ipairs({ 1, 2, 3, 5, 10 }) do
         rows[#rows + 1] = {
             text = tostring(threshold),
+            keep_open = true,
             checked_func = function() return self:setting("lookup_threshold", 3) == threshold end,
             callback = function() self:changeSetting("lookup_threshold", threshold) end,
         }
@@ -468,6 +611,7 @@ function LexiRead:styleMenu()
     for index, label in ipairs(STYLES) do
         rows[#rows + 1] = {
             text = label,
+            keep_open = true,
             checked_func = function() return self:setting("overlay_style", 1) == index end,
             callback = function() self:changeSetting("overlay_style", index) end,
         }
@@ -480,6 +624,7 @@ function LexiRead:positionMenu()
     for index, label in ipairs({ _("Above the word"), _("Below the word") }) do
         rows[#rows + 1] = {
             text = label,
+            keep_open = true,
             checked_func = function() return self:setting("hint_position", 1) == index end,
             callback = function() self:changeSetting("hint_position", index) end,
         }
@@ -490,6 +635,7 @@ end
 function LexiRead:toggleItem(row, key, default)
     return {
         text = row.text,
+        keep_open = true,
         checked_func = function() return self:setting(key, default) == 1 end,
         callback = function() self:changeSetting(key, 1 - self:setting(key, default)) end,
     }
@@ -499,7 +645,19 @@ function LexiRead:wordwiseMenu(rows)
     local menu = {}
     for row_index, row in ipairs(rows) do
         local item
-        if row.id == "show_wordwise" then
+        local id = row.id
+        if row.children then
+            item = {
+                text = row.text,
+                text_func = function()
+                    return Navigation.menu_text({
+                        text = row.text,
+                        mandatory = Navigation.wordwise_group_state(self:wordwiseSettingsState(), id),
+                    })
+                end,
+                sub_item_table = self:wordwiseMenu(row.children),
+            }
+        elseif row.id == "show_wordwise" then
             item = self:toggleItem(row, "overlay_enabled", 1)
         elseif row.id == "dictionary" then
             item = {
@@ -548,7 +706,12 @@ function LexiRead:wordwiseMenu(rows)
         elseif row.id == "resume" then
             item = self:toggleItem(row, "reopen_known", 1)
         end
-        if item then menu[#menu + 1] = item end
+        if item then
+            item.enabled_func = function()
+                return Navigation.wordwise_enabled(self:wordwiseSettingsState(), id)
+            end
+            menu[#menu + 1] = item
+        end
     end
     return menu
 end
@@ -559,12 +722,18 @@ function LexiRead:historyMenu(rows)
         if row.id == "import" then
             menu[#menu + 1] = {
                 text = row.text,
-                enabled_func = function() return row.enabled ~= false end,
+                text_func = function()
+                    return self:setting("history_imported", 0) == 1
+                        and _("KOReader history imported") or _("Import KOReader history")
+                end,
+                keep_open = true,
+                enabled_func = function() return self:setting("history_imported", 0) ~= 1 end,
                 callback = function() self:run(function() self:importHistory() end, true) end,
             }
         elseif row.id == "build" then
             menu[#menu + 1] = {
                 text = row.text,
+                keep_open = true,
                 enabled_func = function() return self.document ~= nil end,
                 callback = function() self:run(function() self:prepareDefinitions() end, true) end,
             }
@@ -573,53 +742,45 @@ function LexiRead:historyMenu(rows)
     return menu
 end
 
-function LexiRead:addToMainMenu(items)
+function LexiRead:showWordWiseMenu()
     local state = self:menuState()
     local model = Navigation.root(state)
-    local root = {}
     for row_index, row in ipairs(model) do
-        local item
-        if row.id == "review" then
-            item = {
-                text = row.text,
-                text_func = function() return Navigation.menu_text(row) end,
-                callback = function() self:run(function() require("lexiread/review").show(self) end, true) end,
-            }
-        elseif row.id == "words" then
-            item = {
-                text = row.text,
-                text_func = function() return Navigation.menu_text(row) end,
-                callback = function() self:run(function() Library.show(self) end, true) end,
-            }
-        elseif row.id == "book" then
-            item = {
-                text = row.text,
-                text_func = function()
-                    return Navigation.menu_text({ text = row.text, mandatory = self.document == nil and _("Open a book") or nil })
-                end,
-                enabled_func = function() return self.document ~= nil end,
-                callback = function() self:run(function() require("lexiread/bookstats").show(self) end, true) end,
-            }
-        elseif row.id == "wordwise" then
-            item = {
-                text = row.text,
-                text_func = function()
-                    return Navigation.menu_text({ text = row.text, mandatory = self:wordwiseState() })
-                end,
-                sub_item_table = self:wordwiseMenu(row.children),
-            }
-        elseif row.id == "history" then
-            item = { text = row.text, sub_item_table = self:historyMenu(row.children) }
+        if row.id == "wordwise" then
+            local Hub = require("lexiread/hub")
+            Hub.showItems(self, row.text, self:wordwiseMenu(row.children), function()
+                self:showLexiReadMenu()
+            end, _("Back to LexiRead"))
+            return
         end
-        if item then root[#root + 1] = item end
     end
+end
+
+function LexiRead:showHistoryMenu()
+    local state = self:menuState()
+    local model = Navigation.root(state)
+    for row_index, row in ipairs(model) do
+        if row.id == "history" then
+            local Hub = require("lexiread/hub")
+            Hub.showItems(self, row.text, self:historyMenu(row.children), function()
+                self:showLexiReadMenu()
+            end)
+            return
+        end
+    end
+end
+
+function LexiRead:addToMainMenu(items)
+    local state = self:menuState()
     items.lexiread = {
         text = _("LexiRead"),
         sorting_hint = "tools",
         text_func = function()
             return state.due > 0 and T(_("LexiRead (%1 due)"), state.due) or _("LexiRead")
         end,
-        sub_item_table = root,
+        callback = function()
+            self:showLexiReadMenu()
+        end,
     }
 end
 

@@ -38,7 +38,7 @@ local function top()
 end
 
 local function findMenu(items, label)
-    for _, item in ipairs(items or {}) do
+    for item_index, item in ipairs(items or {}) do
         local text = item.text
         if not text and item.text_func then text = item.text_func() end
         if text == label then return item end
@@ -61,7 +61,8 @@ local function openMainMenu(ui)
     end)
     local lexiread = ui.menu.menu_items and ui.menu.menu_items.lexiread
     assert(lexiread, "LexiRead menu missing")
-    menu:onMenuSelect(lexiread)
+    assert(lexiread.callback, "LexiRead must expose its canonical home action")
+    lexiread.callback()
     UIManager:forceRePaint()
     return menu, lexiread
 end
@@ -80,17 +81,36 @@ local function libraryMenu(plugin)
 end
 
 local function runEmpty(ui, plugin)
-    local menu, lexiread = openMainMenu(ui)
+    openMainMenu(ui)
+    local Hub = require("lexiread/hub")
+    local hub = assert(Hub.current, "LexiRead home missing")
+    assert(hub.title == "LexiRead", "LexiRead home title mismatch")
     screenshot("01-root-setup")
-    local wordwise = assert(findMenu(lexiread.sub_item_table, "Word Wise"), "Word Wise menu missing")
-    menu:onMenuSelect(wordwise)
-    UIManager:forceRePaint()
+    local function hubButton(widget, label)
+        for row_index, row in ipairs(widget.buttons or {}) do
+            for button_index, button in ipairs(row) do
+                if button.text == label or (type(button.text) == "string"
+                    and button.text:find(label, 1, true) == 1) then return button end
+            end
+        end
+    end
+    local wordwise = assert(hubButton(hub, "Word Wise"), "Word Wise action missing")
+    wordwise.callback()
+    local wordwise_hub = assert(Hub.current, "Word Wise settings missing")
+    assert(wordwise_hub.title == "Word Wise", "Word Wise title mismatch")
+    assert(hubButton(wordwise_hub, "Definition dictionary"), "Definition dictionary missing")
     screenshot("02-word-wise-setup")
-    local dictionary = assert(findMenu(wordwise.sub_item_table, "Hint dictionary"), "Hint dictionary missing")
-    menu:onMenuSelect(dictionary)
+    local dictionary = assert(hubButton(wordwise_hub, "Definition dictionary"))
+    dictionary.callback()
+    local dictionary_hub = assert(Hub.current, "Definition dictionary hub missing")
+    assert(type(dictionary_hub.title) == "string"
+        and dictionary_hub.title:find("Definition dictionary", 1, true) == 1,
+        "Definition dictionary title mismatch")
     UIManager:forceRePaint()
     screenshot("03-hint-dictionary")
-    closeMainMenu(ui)
+    Hub.close()
+    Hub.close()
+    Hub.close()
 
     libraryMenu(plugin)
     screenshot("04-library-empty")
@@ -134,9 +154,9 @@ local function runPopulated(ui, plugin)
     UIManager:close(input)
     UIManager:forceRePaint()
 
-    local show = assert(findMenu(menu.items or menu.item_table, "Show"), "Library show row missing")
-    show.callback()
-    screenshot("14-library-show")
+    local filter = assert(findMenu(menu.items or menu.item_table, "Filter"), "Library filter row missing")
+    filter.callback()
+    screenshot("14-library-filter")
     closeTop()
 
     local sort = assert(findMenu(menu.items or menu.item_table, "Sort"), "Library sort row missing")
@@ -175,7 +195,7 @@ local function runPopulated(ui, plugin)
         end)
         local hide = nil
         for _, button_row in ipairs(profile.buttons or {}) do
-            for _, button in ipairs(button_row) do
+            for button_index, button in ipairs(button_row) do
                 if button.text == "Hide this word" then hide = button end
             end
         end

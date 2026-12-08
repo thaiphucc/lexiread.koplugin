@@ -1,6 +1,16 @@
 # English–English dictionary matrix
 
-LexiRead never bundles dictionary data in the plugin ZIP. The Windows matrix uses generated fixtures plus one real, downloadable StarDict source.
+LexiRead bundles a small offline hint glossary, not a full dictionary. Native dictionary lookup uses an installed StarDict source; the Windows matrix uses generated fixtures plus one real, downloadable StarDict source.
+
+## Bundled hint glossary
+
+`lexiread.koplugin/lexiread-hints.db` has 29,595 entries and is the default Word Wise source. It is resolved relative to the installed plugin module so it works after updates. It is stored and packaged as binary data, never line-ending normalized.
+
+The baseline comes from the open `wordwise.koplugin` glossary builder: Open English WordNet 2024 lemmas, project-written short glosses, and build-time frequency bands. The first LexiRead batch adds `argument`, `bank`, `light`, `review`, `set`, and `word`, and repairs 95 records. The batch passes the validator for empty, truncated, ellipsis, headword-repeat, self-reference, POS, and difficulty checks.
+
+No Kindle/Amazon/Merriam-Webster corpus is included. The personal-use Kindle converter is not the source of this file. Shorter Oxford and Longman are style references only; no commercial entry text is copied.
+
+See [HINTS-LICENSE.md](../lexiread.koplugin/HINTS-LICENSE.md) and the preserved OEWN/Princeton/CC notices under `lexiread.koplugin/lexiread/reference-licenses/`. The notice distinguishes the fork's CC BY-SA 4.0 compilation/repairs from the base dictionary's less explicitly documented provenance.
 
 ## Sources exercised
 
@@ -51,8 +61,8 @@ Shorter Oxford and Longman were not used. No lawful free download of those comme
 - Treat HTML `div`, `p`, `li`, `dd` and `dt` boundaries and `br` as line breaks; strip tags and decode the entities supported by KOReader.
 - Ignore bracketed etymology spans that span lines, but keep inline `[syn: ...]` blocks from WordNet-style entries.
 - Do not claim a frequency ranking. The first gloss is the first usable sense in the selected source, which may be archaic for GCIDE.
-- The cached card definition and the hint are the same first gloss. The stored hint is capped at 56 bytes; the card keeps the full gloss up to 1600 bytes. The native popup retains every sense and example.
-- The overlay may shorten the painted hint further to the word-boundary width that fits the page.
+- The cached card definition and the hint are the same first gloss. The stored hint is capped at 72 characters; the card keeps the full gloss up to 1600 bytes. The native popup retains every sense and example.
+- The overlay paints the complete hint only if it fits at one of the supported font sizes. It never truncates a hint on the page; the word mark may remain when no complete hint fits.
 
 ## Native evidence
 

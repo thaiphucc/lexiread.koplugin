@@ -1,5 +1,5 @@
 local saved = {}
-for _, name in ipairs({ "ui/widget/menu", "ui/uimanager", "device", "lexiread/library", "lexiread/bookstats" }) do
+for name_index, name in ipairs({ "ui/widget/menu", "ui/uimanager", "device", "lexiread/library", "lexiread/bookstats" }) do
     saved[name] = package.loaded[name]
     package.loaded[name] = nil
 end
@@ -24,7 +24,7 @@ package.loaded["lexiread/library"] = {
 local BookStats = require("lexiread/bookstats")
 
 local function byText(items, text)
-    for _, item in ipairs(items or {}) do
+    for item_index, item in ipairs(items or {}) do
         if item.text == text then return item end
     end
 end

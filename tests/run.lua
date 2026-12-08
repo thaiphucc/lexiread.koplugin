@@ -1,7 +1,7 @@
 local root = assert(arg[1], "pass the LexiRead repository path")
 package.path = root .. "/lexiread.koplugin/?.lua;" .. package.path
 
-local suites = { "tracker", "overlay", "store", "fsrs", "definitions", "compat", "navigation", "library", "review", "bookstats" }
+local suites = { "tracker", "overlay", "store", "fsrs", "definitions", "hints", "compat", "jump", "updater_version", "updater_release", "updater_net", "updater_package", "updater_install", "updater_ui", "navigation", "library", "review", "bookstats", "main_behavior" }
 if arg[2] then suites = { arg[2] } end
 for _, suite in ipairs(suites) do
     LEXIREAD_TEST_DB = os.tmpname()

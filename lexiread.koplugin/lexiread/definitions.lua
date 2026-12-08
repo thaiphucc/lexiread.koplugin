@@ -21,6 +21,37 @@ local function shorten(text, maximum)
     return (prefix:match("^(.*)%s+") or prefix) .. "…"
 end
 
+local MAX_HINT = 72
+local MIN_CLAUSE = 24
+
+local function conciseHint(text, word)
+    if not text or text == "" then return end
+    text = Words.clean(text)
+    local key = Words.key(text)
+    local wanted = Words.key(word)
+    if key == "" or key == wanted then return end
+    -- A dictionary line that is only the headword plus punctuation, or that
+    -- starts with the headword followed by a colon, is an entry heading, not
+    -- a definition.
+    if key:sub(1, #wanted) == wanted then
+        local rest = key:sub(#wanted + 1)
+        if rest == "" or rest:match("^[%s%p]") then return end
+    end
+    if text:find("%.%.%.$") or text:find("…$") then return end
+    if #text <= MAX_HINT then return text end
+    -- Long entries can yield a useful leading clause. Only accept a complete
+    -- clause; never paint a truncated fragment or an automatic ellipsis.
+    local best
+    for separator in text:gmatch("[,;] ?()") do
+        local clause = text:sub(1, separator - 1):gsub("[%s,;:]+$", "")
+        if #clause >= MIN_CLAUSE and #clause <= MAX_HINT then
+            best = clause
+            break
+        end
+    end
+    return best
+end
+
 local function plain(text)
     text = text:gsub("<!%[CDATA%[(.-)%]%]>", "%1")
         :gsub("<[sS][cC][rR][iI][pP][tT][^>]*>.-</[sS][cC][rR][iI][pP][tT]%s*>", "")
@@ -104,30 +135,70 @@ local function gloss(line, word)
     return text
 end
 
+local function fieldLine(line)
+    if line:match("^%d+[%.%):]") or line:match("^%a+%s+%d+[:%.]") or line:match("^%a+:") then
+        return true
+    end
+    if line:match("^/") then return true end
+    local pos = line:match("^(%a+)%.")
+    return pos ~= nil and POS[pos:lower()] == true
+end
+
+local CONTINUATION_WORDS = {
+    a = true, an = true, the = true, of = true, ["or"] = true, ["and"] = true,
+    to = true, ["in"] = true, on = true, ["for"] = true, with = true,
+    by = true, as = true, at = true, from = true, into = true,
+    than = true, that = true, which = true, who = true, whom = true,
+    whose = true, its = true, their = true, his = true, her = true,
+}
+
+local function appendLogical(lines, current, line)
+    if current == "" then return line end
+    -- StarDict entries can be hard-wrapped inside one definition. Join only
+    -- lowercase/punctuation continuations (or a capital after a function
+    -- word), never a new sense or POS field.
+    local trailing = current:match("([%a]+)[%s%p]*$")
+    local continuation = not fieldLine(line)
+        and not current:match("[%.%!%?…:;]$")
+        and (line:match("^[a-z%)%]%,]") or current:match("%-$")
+            or (trailing and CONTINUATION_WORDS[trailing:lower()]))
+    if continuation then
+        return current .. (current:match("%-$") and "" or " ") .. line
+    end
+    lines[#lines + 1] = current
+    return line
+end
+
 local function linesFor(text, word)
     local lines = {}
     local depth = 0
+    local current = ""
     for raw in text:gmatch("[^\r\n]+") do
         local line = Words.clean(raw)
         if line ~= "" then
             local delta = bracketDelta(line)
             if depth > 0 then
                 depth = math.max(0, depth + delta)
-            elseif delta > 0 and not line:match("^%[.-%]$")
+            elseif delta > 0 and not line:match("^%[.-%]$]")
                 and (line:find("\\", 1, true) or line:match("^%[")) then
                 -- A headword/etymology preamble can span several bracketed
                 -- lines. Inline [syn: ...] blocks are part of a definition.
                 depth = delta
-            elseif not line:match("^%[.-%]$")
+            elseif not line:match("^%[.-%]$]")
                 and not line:match("^%{.-%}$")
                 and not line:match("^[“\"]")
                 and not line:find("\\", 1, true)
                 and Words.key(line) ~= Words.key(word) then
-                lines[#lines + 1] = line
+                current = appendLogical(lines, current, line)
             end
         end
     end
+    if current ~= "" then lines[#lines + 1] = current end
     return lines
+end
+
+function Definitions.conciseHint(text, word)
+    return conciseHint(text, word)
 end
 
 function Definitions.find(results, source, word)
@@ -144,14 +215,15 @@ function Definitions.find(results, source, word)
         if a.score ~= b.score then return a.score > b.score end
         return a.index < b.index
     end)
-    for _, candidate in ipairs(candidates) do
+    for candidate_index, candidate in ipairs(candidates) do
         local lines = linesFor(plain(candidate.result.definition), word)
-        for _, line in ipairs(lines) do
+        for line_index, line in ipairs(lines) do
             local definition = gloss(line, word)
-            if definition then
+            local hint = conciseHint(definition, word)
+            if hint then
                 -- The first usable gloss is the card answer. The native popup
                 -- still owns the complete entry with every sense and example.
-                return shorten(definition, 1600), shorten(definition, 56)
+                return definition, hint
             end
         end
     end

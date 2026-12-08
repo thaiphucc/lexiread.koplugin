@@ -14,11 +14,18 @@ def package(destination: Path) -> Path:
     destination.mkdir(parents=True, exist_ok=True)
     entries = [(p.relative_to(ROOT).as_posix(), p) for p in sorted(PLUGIN.rglob("*.lua"))]
     entries.append((f"{PLUGIN.name}/LICENSE", ROOT / "LICENSE"))
+    # The bundled hint glossary is binary. It must be packaged byte-for-byte.
+    entries.append((f"{PLUGIN.name}/lexiread-hints.db", PLUGIN / "lexiread-hints.db"))
+    entries.append((f"{PLUGIN.name}/HINTS-LICENSE.md", PLUGIN / "HINTS-LICENSE.md"))
+    entries.extend((p.relative_to(ROOT).as_posix(), p)
+                   for p in sorted((PLUGIN / "lexiread/reference-licenses").glob("*")))
     with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
         for name, path in entries:
-            # The release is built on Linux but maintained on Windows. Normalize
-            # text bytes and Unix ZIP metadata so both produce the same archive.
-            data = path.read_bytes().replace(b"\r\n", b"\n")
+            data = path.read_bytes()
+            if path.suffix == ".lua" or path.name == "LICENSE":
+                # The release is built on Linux but maintained on Windows.
+                # Normalize text bytes so both produce the same archive.
+                data = data.replace(b"\r\n", b"\n")
             info = ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             info.create_system = 3
             info.external_attr = 0o100644 << 16

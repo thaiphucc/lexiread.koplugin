@@ -52,9 +52,9 @@ do
             .. '   [1913 Webster]\n',
     }}
     local definition, hint = find(rows, "GCIDE Test", "bank")
-    assert(hint and hint:find("A bench", 1, true), hint)
+    assert(hint == "A bench; a high seat, or seat of distinction or judgment", hint)
     assert(not hint:find("Banc", 1, true), hint)
-    assert(definition:find("A bench", 1, true))
+    assert(definition == "A bench; a high seat, or seat of distinction or judgment; a tribunal or court.", definition)
 end
 
 do
@@ -67,7 +67,7 @@ do
             .. '       [syn: {depository financial institution}, {bank}]\n',
     }}
     local definition, hint = find(rows, "WordNet Test", "bank")
-    assert(hint:find("sloping land (especially the slope beside a body of", 1, true), hint)
+    assert(hint == "sloping land (especially the slope beside a body of water)", hint)
     assert(not hint:find(";", 1, true), hint)
     assert(definition:find("sloping land", 1, true), definition)
     assert(not definition:find("a financial institution", 1, true), definition)
@@ -121,5 +121,13 @@ assert(not find({ { dict = "English", definition = "A thing." } }, "English", "w
     "a result without a headword must not be cached")
 assert(not find({ { dict = "English", word = "word", no_result = true, definition = "A thing." } }, "English", "word"))
 assert(not find({ { dict = "English", word = "worth", definition = "A thing of value." } }, "English", "word"))
+assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = "argument..." } }, "Shorter Oxford", "argument"),
+    "A repeated headword must not become a Word Wise hint")
+assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = "argument" } }, "Shorter Oxford", "argument"),
+    "An identical headword and gloss must not become a hint")
+assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = "argument: a reason given in proof or rebuttal" } }, "Shorter Oxford", "argument"),
+    "A repeated headword with punctuation must not become a hint")
+assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = string.rep("a very long dictionary line ", 12) } }, "Shorter Oxford", "argument"),
+    "A truncated long dictionary line must not become a hint")
 
 print("Definition tests passed")

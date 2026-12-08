@@ -148,6 +148,14 @@ function Store.open(sqlite, path, now)
     return self
 end
 
+function Store:backup(path)
+    if type(path) ~= "string" or path == "" then return false, "invalid path" end
+    local escaped = path:gsub("'", "''")
+    local ok, err = pcall(self.conn.exec, self.conn, "VACUUM INTO '" .. escaped .. "';")
+    if not ok then return false, err end
+    return true
+end
+
 function Store:close()
     self.conn:close()
 end
@@ -210,8 +218,9 @@ function Store:bookCount(key)
 end
 
 function Store:timeline(key, limit, offset)
-    return self:query([[SELECT looked_up_at, source, book_title, author, chapter, excerpt, locator
-        FROM lookup_events WHERE word_key = ? ORDER BY looked_up_at DESC, id DESC LIMIT ? OFFSET ?;]],
+    return self:query([[SELECT id, looked_up_at, source, book_path, book_title, author, chapter,
+        excerpt, locator FROM lookup_events WHERE word_key = ?
+        ORDER BY looked_up_at DESC, id DESC LIMIT ? OFFSET ?;]],
         key, limit, offset)
 end
 
@@ -242,6 +251,29 @@ function Store:wordHint(key, dictionary)
     local row = self:query([[SELECT NULLIF(hint, '') AS hint FROM definitions
         WHERE word_key = ? AND dictionary = ?;]], key, dictionary or "")[1]
     return row and row.hint
+end
+
+function Store:wordDefinition(key, dictionary)
+    local row = self:query([[SELECT NULLIF(definition, '') AS definition FROM definitions
+        WHERE word_key = ? AND dictionary = ?;]], key, dictionary or "")[1]
+    return row and row.definition
+end
+
+function Store:bestDefinition(key, preferred)
+    if preferred and preferred ~= "" then
+        local definition = self:wordDefinition(key, preferred)
+        if definition then return definition, preferred end
+    end
+    local row = self:query([[SELECT NULLIF(definition, '') AS definition, dictionary FROM definitions
+        WHERE word_key = ? AND definition <> '' ORDER BY dictionary LIMIT 1;]], key)[1]
+    if row then return row.definition, row.dictionary end
+end
+
+function Store:latestExcerpt(key)
+    local row = self:query([[SELECT excerpt FROM lookup_events
+        WHERE word_key = ? AND excerpt <> ''
+        ORDER BY looked_up_at DESC, id DESC LIMIT 1;]], key)[1]
+    return row and row.excerpt
 end
 
 function Store:saveDefinition(key, dictionary, definition, hint)
@@ -286,6 +318,16 @@ function Store:cardCount()
     return self:query("SELECT COUNT(*) AS total FROM cards;")[1].total
 end
 
+function Store:newCardsWaiting(now)
+    return self:query([[
+        SELECT COUNT(*) AS total FROM cards
+        JOIN words ON words.key = cards.word_key
+        JOIN definitions ON definitions.word_key = cards.word_key
+            AND definitions.dictionary = cards.dictionary
+        WHERE cards.due_at <= ? AND cards.reviews = 0 AND words.status = 'tracked';]],
+        now)[1].total
+end
+
 function Store:dueCount(now, day_start, max_new)
     local row = self:query([[
         WITH ready AS (
@@ -326,6 +368,19 @@ function Store:dueCards(now, day_start, max_new, limit)
         ORDER BY cards.reviews = 0, cards.due_at, cards.word_key;]], now, max_new, day_start, limit)
 end
 
+function Store:reviewCard(key)
+    return self:query([[SELECT words.key, words.label, definitions.definition, cards.dictionary,
+        COALESCE((SELECT excerpt FROM lookup_events AS event
+            WHERE event.word_key = cards.word_key AND event.source = 'reading' AND event.excerpt <> ''
+            ORDER BY event.looked_up_at DESC, event.id DESC LIMIT 1), '') AS excerpt,
+        cards.due_at, cards.stability, cards.difficulty, cards.last_review, cards.reviews
+        FROM cards
+        JOIN words ON words.key = cards.word_key
+        JOIN definitions ON definitions.word_key = cards.word_key
+            AND definitions.dictionary = cards.dictionary
+        WHERE cards.word_key = ? AND words.status = 'tracked';]], key)[1]
+end
+
 function Store:gradeCard(card, rating, now, schedule)
     return self:transaction(function()
         self:write([[UPDATE cards SET due_at = ?, stability = ?, difficulty = ?, last_review = ?, reviews = reviews + 1
@@ -335,6 +390,24 @@ function Store:gradeCard(card, rating, now, schedule)
         if self.conn:rowexec("SELECT changes();") == 0 then return false end
         self:write([[INSERT INTO reviews (word_key, review_number, rating, reviewed_at) VALUES (?, ?, ?, ?);]],
             card.key, card.reviews + 1, rating, now)
+        return true
+    end)
+end
+
+function Store:undoGrade(card, previous)
+    if not previous then return false end
+    local expected_reviews = (previous.reviews or 0) + 1
+    return self:transaction(function()
+        local current = self:query("SELECT reviews FROM cards WHERE word_key = ?;", card.key)[1]
+        if not current or current.reviews ~= expected_reviews then return false end
+        self:write("DELETE FROM reviews WHERE word_key = ? AND review_number = ?;",
+            card.key, expected_reviews)
+        if self.conn:rowexec("SELECT changes();") == 0 then return false end
+        self:write([[UPDATE cards SET due_at = ?, stability = ?, difficulty = ?, last_review = ?, reviews = ?
+            WHERE word_key = ? AND reviews = ?;]],
+            previous.due_at, previous.stability, previous.difficulty, previous.last_review,
+            previous.reviews or 0, card.key, expected_reviews)
+        if self.conn:rowexec("SELECT changes();") == 0 then error("LexiRead undo conflict") end
         return true
     end)
 end

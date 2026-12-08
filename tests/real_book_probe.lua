@@ -55,7 +55,7 @@ local function popupFor(ui, previous)
         local popup = ui.dictionary.dict_window
         if popup and popup ~= previous and UIManager:getTopmostVisibleWidget() == popup then
             local found
-            for _, result in ipairs(popup.results) do
+            for result_index, result in ipairs(popup.results) do
                 if result.dict == DICTIONARY and not result.no_result
                     and type(result.definition) == "string" and result.definition ~= "" then
                     found = true
@@ -81,7 +81,7 @@ end
 local function renderedFor(overlay, want_hint)
     assert(not overlay.failed, "Word Wise paint failed; see the KOReader log")
     local key = WORD:lower()
-    for _, item in ipairs(overlay.rendered or {}) do
+    for item_index, item in ipairs(overlay.rendered or {}) do
         if item.word.key == key and (not want_hint or item.hint_box) then return item end
     end
 end

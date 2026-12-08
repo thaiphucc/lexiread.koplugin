@@ -20,9 +20,14 @@ local _ = require("gettext")
 local WORD = "conundrum"
 local FIXTURE_DICT = "LexiRead Test English"
 local dictionary_name = os.getenv("LEXIREAD_NATIVE_PROBE_DICT") or FIXTURE_DICT
-local expected_definition = os.getenv("LEXIREAD_NATIVE_PROBE_DEFINITION")
+local probe_bundled = dictionary_name == "lexiread-hints"
+local popup_dictionary = probe_bundled and FIXTURE_DICT or dictionary_name
+local expected_definition = not probe_bundled and (
+    os.getenv("LEXIREAD_NATIVE_PROBE_DEFINITION")
     or (dictionary_name == FIXTURE_DICT and "A difficult problem.")
+) or nil
 local expected_hint = os.getenv("LEXIREAD_NATIVE_PROBE_HINT")
+    or (probe_bundled and "confusing problem or puzzle")
 local screenshot_dir = os.getenv("LEXIREAD_NATIVE_SCREENSHOTS")
 
 -- Record the platform default before reader.lua can show its first-run color notice.
@@ -67,8 +72,8 @@ local function popupFor(ui, previous)
         if popup and popup ~= previous and UIManager:getTopmostVisibleWidget() == popup then
             assert(popup.lookupword == WORD or popup.word == WORD, "Unexpected dictionary lookup word")
             local found
-            for _, result in ipairs(popup.results) do
-                if result.dict == dictionary_name and not result.no_result then
+            for result_index, result in ipairs(popup.results) do
+                if result.dict == popup_dictionary and not result.no_result then
                     assert(type(result.definition) == "string" and result.definition ~= "", "Empty definition")
                     if expected_definition then
                         assert(result.definition:find(expected_definition, 1, true), "Unexpected fixture definition")
@@ -77,7 +82,7 @@ local function popupFor(ui, previous)
                     break
                 end
             end
-            assert(found, "No StarDict result from " .. dictionary_name)
+            assert(found, "No StarDict result from " .. popup_dictionary)
             return popup
         end
     end, function()
@@ -91,7 +96,7 @@ end
 
 local function markFor(overlay, want_hint)
     assert(not overlay.failed, "Word Wise paint failed. See the LexiRead overlay warning")
-    for _, item in ipairs(overlay.rendered or {}) do
+    for item_index, item in ipairs(overlay.rendered or {}) do
         if item.word.key == WORD and (not want_hint or item.hint_box) then return item end
     end
 end
@@ -107,8 +112,8 @@ local function showFirstMatch(ui)
 end
 
 local function profileButton(dialog, label)
-    for _, row in ipairs(dialog.buttons or {}) do
-        for _, button in ipairs(row) do
+    for row_index, row in ipairs(dialog.buttons or {}) do
+        for button_index, button in ipairs(row) do
             if button.text == label then return button end
         end
     end
@@ -116,8 +121,8 @@ local function profileButton(dialog, label)
 end
 
 local function buttonByText(widget, label)
-    for _, row in ipairs(widget.buttons_table or {}) do
-        for _, button in ipairs(row) do
+    for row_index, row in ipairs(widget.buttons_table or {}) do
+        for button_index, button in ipairs(row) do
             if button.text == label or (type(button.text) == "string"
                 and button.text:find(label, 1, true)) then return button end
         end
@@ -156,7 +161,7 @@ local function run()
     plugin:changeSetting("overlay_hints", 1)
     plugin:changeSetting("hint_position", 1)
     plugin:changeSetting("hint_dictionary", dictionary_name)
-    assert(plugin:hintDictionary() == dictionary_name, "Enable this StarDict dictionary: " .. dictionary_name)
+    assert(plugin:hintDictionary() == dictionary_name, "Enable this hint source: " .. dictionary_name)
 
     local pos = center(showFirstMatch(ui))
     pos.x, pos.y = pos.x + ui.view.state.offset.x, pos.y + ui.view.state.offset.y
@@ -172,8 +177,14 @@ local function run()
 
     local popup = holdLookup()
     assert(store:getWord(WORD).lookup_count == 1, "First long press did not record one lookup")
-    local saved_hint = store:wordHint(WORD, dictionary_name)
-    assert(saved_hint, "StarDict result did not create a Word Wise hint")
+    local saved_hint = plugin:hintFor(WORD)
+    if probe_bundled then
+        assert(saved_hint == "a confusing problem or puzzle", "Bundled hint was not persisted/read: " .. tostring(saved_hint))
+        assert(plugin:hintDictionary() == "lexiread-hints")
+        assert(store:wordDefinition(WORD, "lexiread-hints") == "a confusing problem or puzzle")
+    else
+        assert(saved_hint, "StarDict result did not create a Word Wise hint")
+    end
     if expected_hint then
         assert(saved_hint:find(expected_hint, 1, true), "Unexpected Word Wise hint: " .. saved_hint)
     end
@@ -197,6 +208,9 @@ local function run()
         if top and top ~= popup and top.buttons then return top end
     end)
     screenshot("02-word-profile")
+    assert(type(profile.title) == "string" and profile.title:find("Definition:", 1, true),
+        "Word profile is missing the saved definition")
+    assert(profile.title:find("Reading context", 1, true), "Word profile is missing reading context")
     profileButton(profile, _("Close")).callback()
     ui.highlight:clear()
     popup = holdLookup()
@@ -330,11 +344,36 @@ local function run()
             and top.title:find("Lookups for", 1, true) then return top end
     end, visibleWidget)
     screenshot("06-timeline")
-    local close_timeline = assert(buttonByText(timeline, _("Close")), "Timeline close button missing")
-    close_timeline.callback()
-    profileButton(UIManager:getTopmostVisibleWidget(), _("Close")).callback()
+    local timeline_back
+    for item_index, item in ipairs(timeline.items or timeline.item_table or {}) do
+        if item.text == _("Back to word") then timeline_back = item end
+    end
+    assert(timeline_back, "Timeline must expose Back to word")
+    timeline_back.callback()
+    profile = UIManager:getTopmostVisibleWidget()
+    assert(profile and profile.buttons, "Back to word must return to the profile")
+    profileButton(profile, _("Lookup history")).callback()
+    timeline = waitFor("lookup timeline for jump", 3, function()
+        local top = UIManager:getTopmostVisibleWidget()
+        if top and top ~= profile and type(top.title) == "string"
+            and top.title:find("Lookups for", 1, true) then return top end
+    end, visibleWidget)
+    local jump_item
+    for item_index, item in ipairs(timeline.items or timeline.item_table or {}) do
+        if item.callback and item.mandatory then
+            jump_item = item
+            break
+        end
+    end
+    assert(jump_item, "Lookup timeline has no jumpable entry")
+    local before_page = ui.document:getCurrentPage()
+    jump_item.callback()
+    waitFor("return to reading page", 3, function()
+        return UIManager:getTopmostVisibleWidget() == ui
+    end, visibleWidget)
+    assert(ui.document:getCurrentPage() == before_page, "Jump Back should return to the saved page")
     UIManager:forceRePaint()
-    logger.info("LEXIREAD NATIVE CHECK", "word profile timeline")
+    logger.info("LEXIREAD NATIVE CHECK", "word profile timeline and Jump Back")
 
     require("lexiread/bookstats").show(plugin)
     local stats = widgetTitled(_("This book"), "This book screen")
@@ -365,8 +404,20 @@ local function run()
     grade.callback()
     local card = store:query("SELECT reviews, due_at FROM cards WHERE word_key = ?", WORD)[1]
     assert(card and card.reviews == 1 and card.due_at > os.time(), "Review grade was not saved")
-    local top = UIManager:getTopmostVisibleWidget()
-    if top and top ~= ui then UIManager:close(top) end
+    local completion = waitFor("Review completion", 3, function()
+        local top = UIManager:getTopmostVisibleWidget()
+        if top and top.title == _("Review complete") then return top end
+    end, visibleWidget)
+    screenshot("10-review-complete")
+    local undo = assert(buttonByText(completion, _("Undo last grade")), "Review completion lacks Undo")
+    undo.callback()
+    card = store:query("SELECT reviews, due_at FROM cards WHERE word_key = ?", WORD)[1]
+    assert(card and card.reviews == 0 and card.due_at <= os.time(), "Review undo did not restore the card")
+    local restored = waitFor("restored Review card", 3, function()
+        local top = UIManager:getTopmostVisibleWidget()
+        if top and type(top.title) == "string" and top.title:find("^Review") then return top end
+    end, visibleWidget)
+    UIManager:close(restored)
     UIManager:forceRePaint()
 
     ui.menu:onShowMenu()
@@ -375,7 +426,7 @@ local function run()
         if widget and widget.tab_item_table then return widget end
     end, visibleWidget)
     local function findMenu(items, label)
-        for _, item in ipairs(items or {}) do
+        for item_index, item in ipairs(items or {}) do
             if item.text == label then return item end
             local found = findMenu(item.sub_item_table, label)
             if found then return found end
@@ -384,14 +435,55 @@ local function run()
     local lexiread_item = ui.menu.menu_items and ui.menu.menu_items.lexiread
         or findMenu(main_menu.tab_item_table, _("LexiRead"))
     assert(lexiread_item, "LexiRead menu item missing")
-    main_menu:onMenuSelect(lexiread_item)
+    assert(lexiread_item.callback, "LexiRead must expose its canonical home action")
+    local Hub = require("lexiread/hub")
+    lexiread_item.callback()
+    local hub = assert(Hub.current, "LexiRead home did not open")
+    assert(hub.title == _("LexiRead"), "LexiRead home title mismatch")
     UIManager:forceRePaint()
     screenshot("11-main-menu")
-    local wordwise_item = assert(findMenu(lexiread_item.sub_item_table, _("Word Wise")), "Word Wise menu missing")
-    main_menu:onMenuSelect(wordwise_item)
+    local function hubButton(widget, label)
+        for row_index, row in ipairs(widget.buttons or {}) do
+            for button_index, button in ipairs(row) do
+                if button.text == label or (type(button.text) == "string"
+                    and button.text:find(label, 1, true) == 1) then return button end
+            end
+        end
+    end
+    local wordwise_button = assert(hubButton(hub, _("Word Wise")), "Hub Word Wise action missing")
+    wordwise_button.callback()
+    local wordwise_hub = assert(Hub.current, "Word Wise settings did not open")
+    assert(wordwise_hub.title == _("Word Wise"), "Word Wise title mismatch")
+    assert(hubButton(wordwise_hub, _("Definition dictionary")), "Definition dictionary missing")
+    local definitions_button = assert(hubButton(wordwise_hub, _("Definitions on page")),
+        "Word Wise definitions group missing")
+    assert(definitions_button.callback, "Definitions group must open")
+    definitions_button.callback()
+    local definitions_hub = assert(Hub.current, "Definitions settings did not open")
+    assert(type(definitions_hub.title) == "string"
+        and definitions_hub.title:find(_("Definitions on page"), 1, true) == 1,
+        "Definitions title mismatch")
+    assert(hubButton(definitions_hub, _("Show definitions")), "Definition settings must stay in the hub")
     UIManager:forceRePaint()
     screenshot("12-word-wise-menu")
-    logger.info("LEXIREAD NATIVE CHECK", "This book, library, review, grade, root and Word Wise menu")
+    local back = assert(hubButton(definitions_hub, _("Back")), "Nested settings need Back")
+    back.callback()
+    local wordwise_again = assert(Hub.current, "Word Wise did not reopen")
+    assert(wordwise_again.title == _("Word Wise"), "Back must return to Word Wise")
+    local home_back = assert(hubButton(wordwise_again, _("Back to LexiRead")), "Word Wise must return home")
+    home_back.callback()
+    local home_again = assert(Hub.current, "LexiRead home did not reopen")
+    assert(home_again.title == _("LexiRead"), "Back must return to LexiRead")
+    local about_button = assert(hubButton(home_again, _("About and updates")), "About and updates action missing")
+    about_button.callback()
+    local about = assert(Hub.current, "About and updates did not open")
+    assert(about.title == _("About and updates"), "About title mismatch")
+    assert(hubButton(about, _("Check for updates")), "Check for updates action missing")
+    UIManager:forceRePaint()
+    screenshot("13-about-updates")
+    UIManager:close(UIManager:getTopmostVisibleWidget())
+    UIManager:forceRePaint()
+    logger.info("LEXIREAD NATIVE CHECK", "This book, library, review, grade, root, Word Wise and About menus")
 end
 
 local probe = coroutine.create(run)

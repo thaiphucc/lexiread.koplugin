@@ -177,16 +177,10 @@ local function measureHint(face, text)
 end
 
 local function fitHint(face, text, max_width)
+    -- A hint is a complete gloss or it is absent. Never paint a shortened
+    -- fragment: it can change the meaning and is worse than no hint.
     local size = measureHint(face, text)
     if size and size.w > 0 and size.w <= max_width then return text, size end
-    local bare = text:gsub("…$", "")
-    local words = {}
-    for word in bare:gmatch("%S+") do words[#words + 1] = word end
-    for count = #words - 1, 1, -1 do
-        local candidate = table.concat(words, " ", 1, count) .. "..."
-        size = measureHint(face, candidate)
-        if size and size.w > 0 and size.w <= max_width then return candidate, size end
-    end
 end
 
 local function overlaps(a, b)
@@ -219,13 +213,8 @@ function Overlay:placeHint(mark, source, limits, obstacles, budget)
         if face.size <= anchor.h * 0.75 then
             local text, size = fitHint(face, mark.hint_text, max_width)
             if text and size and size.h > 0 then
-                if text == mark.hint_text then
-                    best = { text = text, size = size, face = face }
-                    break
-                end
-                if not best or #text > #best.text then
-                    best = { text = text, size = size, face = face }
-                end
+                best = { text = text, size = size, face = face }
+                break
             end
         end
     end

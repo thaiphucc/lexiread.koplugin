@@ -22,11 +22,11 @@ wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.
 
 `tools/fetch_dictionary.py` downloads the pinned `en-en` StarDict used by the real-dictionary test into `.lexiread-local/dicts/en-en/`, verifies the SHA-256 and records its licence and sources. It is not part of the plugin ZIP. See [dictionaries](dictionaries.md) for the source list and expected glosses.
 
-Use **launch zenos** or **launch simpleui** for their own profiles after putting the companion release ZIP in **.lexiread-local**. The compatibility targets are ZenOS **4.4.1** and SimpleUI **3.1.1**.
+Use **launch zenos** or **launch simpleui** for their own profiles after putting the companion release ZIP in **.lexiread-local**. The compatibility targets are ZenOS **4.4.0**, ZenOS **4.4.1**, and SimpleUI **3.1.1**. Set `LEXIREAD_ZENOS_ZIP` to the 4.4.0 artifact to test that version.
 
-Use **probe stock**, **probe zenos** and **probe simpleui** to exercise the dictionary, Word Wise overlay and native touch handlers. Add **en-en** to run against the downloaded real dictionary, for example **probe stock en-en**. The probe creates a fresh profile each time. The runner saves screenshots and a log under **.lexiread-local/ux**.
+Use **probe stock**, **probe zenos** and **probe simpleui** to exercise the dictionary, Word Wise overlay and native touch handlers. Add **en-en** to run against the downloaded real dictionary, or **bundled** to exercise the built-in glossary without a StarDict hint source, for example **probe stock en-en** or **probe stock bundled**. The probe creates a fresh profile each time. The runner saves screenshots and a log under **.lexiread-local/ux**.
 
-The probe now also opens the word-profile timeline, **This book**, **My words** and **Review**, reveals a card and grades it. The latest matrix is 01-dictionary through 10-review-answer; the log ends with `LEXIREAD NATIVE PASS`. See [the redesign](redesign.md) and [HCI audit](hci/heuristic-evaluation.md).
+The probe now also opens the word-profile timeline, **This book**, **My words**, the canonical LexiRead hub, **Review**, reveals a card and grades it. It also exercises native Back/Close behavior and a real Jump Back entry. The latest matrix is 01-dictionary through 13-about-updates; the log ends with `LEXIREAD NATIVE PASS`. See [the redesign](redesign.md) and [HCI audit](hci/heuristic-evaluation.md).
 
 Run a real book through the same native UI:
 
@@ -38,9 +38,9 @@ wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.
 
 ## Manual reading check
 
-1. Open **first.epub**, then **Tools → More tools → LexiRead → Word Wise → Hint dictionary** and choose an English–English dictionary. Hold **conundrum** three times and verify the popup's counter and the **Word profile** row.
+1. Open **first.epub**, then **Tools → More tools → LexiRead**. The built-in glossary is the default Word Wise source; **Word Wise → Definition dictionary** can switch to an installed English–English dictionary. Hold **conundrum** three times and verify the popup's counter and the **Word profile** row.
 2. Open **second.epub**. Check Word Wise above the same word, then switch its position to below. Tap the word or its hint and check that the counter increases once.
 3. Tap **I already know this word**. Both reading aids disappear and the explanation appears. Repeat with **Start helping again after a lookup** enabled and disabled.
 4. Open **This book's lookups** and compare the activity with the word's full history. From **Review**, tap **Show meaning**, check the interval labels, grade a card and reopen the page to check the saved schedule.
 5. Repeat on the three reader configurations before testing on Kobo or Kindle. Check a small viewport, larger fonts and both screen orientations on the real reader.
-6. With `en-en` selected, confirm a longer gloss is shortened at a word boundary and still opens its popup when tapped above and below the word.
+6. With `en-en` selected, confirm a gloss that fits is complete, and a gloss that cannot fit is absent while its word mark and tap target remain. Check above and below positions.

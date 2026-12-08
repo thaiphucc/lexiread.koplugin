@@ -1,0 +1,12 @@
+local Version = require("lexiread/version")
+
+assert(Version.parse("v0.4.0") and Version.parse("0.4.0"))
+assert(Version.parse("0.4") == nil)
+assert(Version.parse("0.4.0-beta") == nil)
+assert(Version.is_newer("v0.5.0", "0.4.0"))
+assert(Version.is_newer("0.10.0", "0.9.9"), "Versions must compare numerically")
+assert(not Version.is_newer("0.4.0", "0.4.0"))
+assert(not Version.is_newer("0.3.9", "0.4.0"))
+assert(Version.is_same("v0.4.0", "0.4.0"))
+assert(Version.compare("junk", "0.4.0") == nil)
+print("Updater version tests passed")
