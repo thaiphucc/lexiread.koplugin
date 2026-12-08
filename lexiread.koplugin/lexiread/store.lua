@@ -1,0 +1,361 @@
+local Words = require("lexiread/words")
+
+local Store = {}
+Store.__index = Store
+
+local SCHEMA_V1 = [[
+CREATE TABLE settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+CREATE TABLE words (
+    key TEXT PRIMARY KEY, label TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'tracked' CHECK (status IN ('tracked', 'known', 'ignored')),
+    lookup_count INTEGER NOT NULL DEFAULT 0,
+    first_lookup INTEGER, last_lookup INTEGER
+);
+CREATE INDEX words_by_frequency ON words(lookup_count DESC, key);
+CREATE INDEX words_by_recency ON words(last_lookup DESC, key);
+CREATE TABLE lookup_events (
+    id INTEGER PRIMARY KEY, word_key TEXT NOT NULL REFERENCES words(key),
+    looked_up_at INTEGER NOT NULL, source TEXT NOT NULL CHECK (source IN ('reading', 'history')),
+    book_path TEXT NOT NULL, book_title TEXT NOT NULL, author TEXT NOT NULL,
+    chapter TEXT NOT NULL, excerpt TEXT NOT NULL, locator TEXT NOT NULL
+);
+CREATE INDEX lookup_timeline ON lookup_events(word_key, looked_up_at DESC, id DESC);
+]]
+
+-- Settings leave SQLite affinity unspecified so a dictionary named "001"
+-- stays text. Existing numeric settings retain their stored integer values.
+local MIGRATE_V2 = [[
+ALTER TABLE lookup_events ADD COLUMN was_known INTEGER CHECK (was_known IN (0, 1));
+CREATE INDEX lookup_by_book ON lookup_events(book_path);
+CREATE INDEX lookup_by_title ON lookup_events(book_title, book_path);
+ALTER TABLE settings RENAME TO settings_v1;
+CREATE TABLE settings (key TEXT PRIMARY KEY, value NOT NULL);
+INSERT INTO settings SELECT key, value FROM settings_v1;
+DROP TABLE settings_v1;
+INSERT OR IGNORE INTO settings VALUES ('reopen_known', 1);
+CREATE TABLE definitions (
+    word_key TEXT NOT NULL REFERENCES words(key), dictionary TEXT NOT NULL,
+    definition TEXT NOT NULL, hint TEXT NOT NULL,
+    PRIMARY KEY (word_key, dictionary)
+);
+CREATE TABLE cards (
+    word_key TEXT PRIMARY KEY, dictionary TEXT NOT NULL, due_at INTEGER NOT NULL,
+    stability REAL, difficulty REAL, last_review INTEGER, reviews INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (word_key, dictionary) REFERENCES definitions(word_key, dictionary)
+);
+CREATE INDEX cards_by_due ON cards(due_at, word_key);
+CREATE TABLE reviews (
+    word_key TEXT NOT NULL REFERENCES cards(word_key), review_number INTEGER NOT NULL,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 4), reviewed_at INTEGER NOT NULL,
+    PRIMARY KEY (word_key, review_number)
+);
+CREATE INDEX first_reviews_by_day ON reviews(reviewed_at) WHERE review_number = 1;
+]]
+
+-- The KOReader binding splits conn:exec input on semicolons. Prepare the
+-- trigger as one statement so SQLite can parse the semicolon inside BEGIN.
+local UPDATE_STATS = [[
+CREATE TRIGGER update_word_stats AFTER INSERT ON lookup_events BEGIN
+    UPDATE lookup_events SET was_known = (SELECT status = 'known' FROM words WHERE key = NEW.word_key)
+    WHERE id = NEW.id AND NEW.source = 'reading';
+    UPDATE words SET
+        lookup_count = lookup_count + 1,
+        first_lookup = MIN(COALESCE(first_lookup, NEW.looked_up_at), NEW.looked_up_at),
+        last_lookup = MAX(COALESCE(last_lookup, NEW.looked_up_at), NEW.looked_up_at),
+        status = CASE WHEN status = 'known' AND NEW.source = 'reading'
+            AND (SELECT value FROM settings WHERE key = 'reopen_known') = 1 THEN 'tracked' ELSE status END
+    WHERE key = NEW.word_key;
+END;
+]]
+
+local function withStatement(conn, sql, action, ...)
+    local stmt = conn:prepare(sql)
+    local ok, result = pcall(action, stmt, ...)
+    stmt:close()
+    if not ok then error(result, 0) end
+    return result
+end
+
+local function bindAndStep(stmt, ...)
+    if select("#", ...) > 0 then stmt:bind(...) end
+    return stmt:step()
+end
+
+local function collectRows(stmt, ...)
+    if select("#", ...) > 0 then stmt:bind(...) end
+    local rows = {}
+    local values, names = {}, {}
+    while stmt:step(values, names) do
+        local row = {}
+        for index, name in ipairs(names) do
+            local value = values[index]
+            -- LJSQLite3 returns INTEGER values as int64_t. All numeric fields
+            -- in these result rows fit a Lua number and are used by native UI.
+            row[name] = type(value) == "cdata" and tonumber(value) or value
+        end
+        rows[#rows + 1] = row
+    end
+    return rows
+end
+
+function Store:query(sql, ...)
+    return withStatement(self.conn, sql, collectRows, ...)
+end
+
+function Store:write(sql, ...)
+    return withStatement(self.conn, sql, bindAndStep, ...)
+end
+
+function Store:transaction(action, read_only)
+    self.conn:exec(read_only and "BEGIN;" or "BEGIN IMMEDIATE;")
+    local ok, result, detail = pcall(function()
+        local value, status = action()
+        self.conn:exec("COMMIT;")
+        return value, status
+    end)
+    if not ok then
+        local restored, err = pcall(self.conn.exec, self.conn, "ROLLBACK;")
+        if not restored then error(tostring(result) .. "; rollback: " .. tostring(err), 0) end
+        error(result, 0)
+    end
+    return result, detail
+end
+
+function Store.open(sqlite, path, now)
+    local self = setmetatable({ conn = sqlite.open(path) }, Store)
+    local ok, err = pcall(function()
+        self.conn:exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 250;")
+        self:transaction(function()
+            local version = tonumber(self.conn:rowexec("PRAGMA user_version;"))
+            if version == 2 then return end
+            if version == 0 then
+                self.conn:exec(SCHEMA_V1)
+                self:write("INSERT INTO settings VALUES ('installed_at', ?);", now)
+            elseif version == 1 then
+                self.conn:exec("DROP TRIGGER update_word_stats;")
+            else
+                error("Unsupported LexiRead database schema: " .. tostring(version))
+            end
+            self.conn:exec(MIGRATE_V2)
+            self:write(UPDATE_STATS)
+            self.conn:exec("PRAGMA user_version = 2;")
+        end)
+    end)
+    if not ok then
+        self:close()
+        error(err, 0)
+    end
+    return self
+end
+
+function Store:close()
+    self.conn:close()
+end
+
+function Store:getSetting(key)
+    local row = self:query("SELECT value FROM settings WHERE key = ?;", key)[1]
+    return row and row.value
+end
+
+function Store:setSetting(key, value)
+    self:write("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?);", key, value)
+end
+
+function Store:recordLookup(event, source)
+    local key = Words.key(event.word)
+    if key == "" then return false end
+    self:write("INSERT OR IGNORE INTO words (key, label) VALUES (?, ?);", key, Words.clean(event.word))
+    self:write([[INSERT INTO lookup_events
+        (word_key, looked_up_at, source, book_path, book_title, author, chapter, excerpt, locator)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);]],
+        key, event.time, source, event.path or "", event.title or "", event.author or "",
+        event.chapter or "", event.excerpt or "", event.locator or "")
+    return true
+end
+
+function Store:recordReadingLookup(event)
+    return self:transaction(function() return self:recordLookup(event, "reading") end)
+end
+
+function Store:importHistory(entries)
+    return self:transaction(function()
+        if self:getSetting("history_imported") then return 0, "already_imported" end
+        local cutoff = self:getSetting("installed_at")
+        local count = 0
+        for _, entry in ipairs(entries) do
+            if entry.time < cutoff and self:recordLookup(entry, "history") then count = count + 1 end
+        end
+        self:setSetting("history_imported", 1)
+        return count
+    end)
+end
+
+function Store:getWord(key)
+    return self:query("SELECT * FROM words WHERE key = ?;", key)[1]
+end
+
+function Store:bookCount(key)
+    local row = self:query([[
+        SELECT COUNT(*) AS total FROM (
+            SELECT DISTINCT book_path AS book FROM lookup_events WHERE word_key = ? AND book_path <> ''
+            UNION ALL
+            SELECT DISTINCT history.book_title FROM lookup_events AS history
+            WHERE history.word_key = ? AND history.book_path = '' AND history.book_title <> ''
+              AND NOT EXISTS (
+                SELECT 1 FROM lookup_events AS reading WHERE reading.word_key = history.word_key
+                    AND reading.book_path <> '' AND reading.book_title = history.book_title
+              )
+        );]], key, key)[1]
+    return row.total
+end
+
+function Store:timeline(key, limit, offset)
+    return self:query([[SELECT looked_up_at, source, book_title, author, chapter, excerpt, locator
+        FROM lookup_events WHERE word_key = ? ORDER BY looked_up_at DESC, id DESC LIMIT ? OFFSET ?;]],
+        key, limit, offset)
+end
+
+function Store:setStatus(key, status)
+    self:write("UPDATE words SET status = ? WHERE key = ?;", status, key)
+end
+
+local sorts = { count = "lookup_count DESC, key", recent = "last_lookup DESC, key", alphabet = "key" }
+
+function Store:list(search, status, sort, limit, offset)
+    local sql = [[SELECT * FROM words
+        WHERE (? = '' OR instr(key, ?) > 0) AND (? = '' OR status = ?)
+        ORDER BY ]] .. assert(sorts[sort]) .. " LIMIT ? OFFSET ?;"
+    return self:query(sql, search, search, status, status, limit, offset)
+end
+
+function Store:eligible(threshold, dictionary)
+    local words = {}
+    for _, row in ipairs(self:query([[SELECT words.key, NULLIF(definitions.hint, '') AS hint
+        FROM words LEFT JOIN definitions ON definitions.word_key = words.key AND definitions.dictionary = ?
+        WHERE words.status = 'tracked' AND words.lookup_count >= ?;]], dictionary or "", threshold)) do
+        words[row.key] = row.hint or true
+    end
+    return words
+end
+
+function Store:wordHint(key, dictionary)
+    local row = self:query([[SELECT NULLIF(hint, '') AS hint FROM definitions
+        WHERE word_key = ? AND dictionary = ?;]], key, dictionary or "")[1]
+    return row and row.hint
+end
+
+function Store:saveDefinition(key, dictionary, definition, hint)
+    if dictionary == "" or definition == "" then return end
+    self:write([[INSERT INTO definitions (word_key, dictionary, definition, hint)
+        SELECT key, ?, ?, ? FROM words WHERE key = ?
+        ON CONFLICT (word_key, dictionary) DO UPDATE SET definition = excluded.definition, hint = excluded.hint;]],
+        dictionary, definition, hint or "", key)
+end
+
+-- A page's cursor depends on the last key, even when a dictionary had no
+-- result for that key. Callers can advance without marking misses as cached.
+function Store:missingDefinitions(dictionary, threshold, limit, after_key)
+    if not dictionary or dictionary == "" or limit <= 0 then return {} end
+    local rows = self:query([[SELECT key, label FROM words
+        WHERE status = 'tracked' AND lookup_count >= ? AND key > ?
+          AND NOT EXISTS (SELECT 1 FROM definitions WHERE word_key = words.key AND dictionary = ?)
+        ORDER BY key LIMIT ?;]], threshold, after_key or "", dictionary, limit + 1)
+    if #rows <= limit then return rows end
+    rows[limit + 1] = nil
+    return rows, rows[limit].key
+end
+
+function Store:createEligibleCards(threshold, dictionary, now, key)
+    if not dictionary or dictionary == "" then return end
+    local sql = [[INSERT INTO cards (word_key, dictionary, due_at)
+        SELECT words.key, definitions.dictionary, ? FROM words JOIN definitions ON definitions.word_key = words.key
+        WHERE words.status = 'tracked' AND words.lookup_count >= ? AND definitions.dictionary = ?]]
+    local args = { now, threshold, dictionary }
+    if key then
+        sql = sql .. " AND words.key = ?"
+        args[#args + 1] = key
+    end
+    self:write(sql .. " ON CONFLICT (word_key) DO NOTHING;", unpack(args))
+end
+
+function Store:dueCards(now, day_start, max_new, limit)
+    return self:query([[
+        WITH ready AS (
+            SELECT cards.word_key, cards.due_at, cards.reviews
+            FROM cards JOIN words ON words.key = cards.word_key
+            WHERE cards.due_at <= ? AND words.status = 'tracked'
+        ), new_cards AS (
+            SELECT * FROM ready WHERE reviews = 0 ORDER BY due_at, word_key
+            LIMIT MAX(0, ? - (SELECT COUNT(*) FROM reviews WHERE review_number = 1 AND reviewed_at >= ?))
+        ), queue AS (
+            SELECT * FROM (SELECT * FROM ready WHERE reviews > 0 UNION ALL SELECT * FROM new_cards)
+            ORDER BY reviews = 0, due_at, word_key LIMIT ?
+        )
+        SELECT words.key, words.label, definitions.definition, cards.dictionary,
+            COALESCE((SELECT excerpt FROM lookup_events AS event
+                WHERE event.word_key = cards.word_key AND event.source = 'reading' AND event.excerpt <> ''
+                ORDER BY event.looked_up_at DESC, event.id DESC LIMIT 1), '') AS excerpt,
+            cards.due_at, cards.stability, cards.difficulty, cards.last_review, cards.reviews
+        FROM queue JOIN cards ON cards.word_key = queue.word_key JOIN words ON words.key = queue.word_key
+        JOIN definitions ON definitions.word_key = queue.word_key AND definitions.dictionary = cards.dictionary
+        ORDER BY cards.reviews = 0, cards.due_at, cards.word_key;]], now, max_new, day_start, limit)
+end
+
+function Store:gradeCard(card, rating, now, schedule)
+    return self:transaction(function()
+        self:write([[UPDATE cards SET due_at = ?, stability = ?, difficulty = ?, last_review = ?, reviews = reviews + 1
+            WHERE word_key = ? AND reviews = ? AND due_at <= ?
+              AND EXISTS (SELECT 1 FROM words WHERE key = cards.word_key AND status = 'tracked');]],
+            schedule.due_at, schedule.stability, schedule.difficulty, now, card.key, card.reviews, now)
+        if self.conn:rowexec("SELECT changes();") == 0 then return false end
+        self:write([[INSERT INTO reviews (word_key, review_number, rating, reviewed_at) VALUES (?, ?, ?, ?);]],
+            card.key, card.reviews + 1, rating, now)
+        return true
+    end)
+end
+
+-- The open file supplies one title-to-path match. A second observed path
+-- with that title makes imported history ambiguous for this file.
+local BOOK_EVENTS = [[
+    WITH book(path, title) AS (VALUES (?, ?)),
+    matching_title AS (
+        SELECT title FROM book WHERE path <> '' AND title <> '' AND NOT EXISTS (
+            SELECT 1 FROM lookup_events WHERE book_title = book.title AND book_path <> '' AND book_path <> book.path
+        )
+    ), book_events AS (
+        SELECT word_key, source, chapter, was_known, book_path FROM lookup_events
+        WHERE book_path <> '' AND book_path = (SELECT path FROM book)
+        UNION ALL
+        SELECT word_key, source, chapter, was_known, book_path FROM lookup_events
+        WHERE book_path = '' AND source = 'history' AND book_title = (SELECT title FROM matching_title)
+    )
+]]
+
+function Store:bookSummary(path, title)
+    return self:transaction(function()
+        local summary = self:query(BOOK_EVENTS .. [[
+            SELECT COUNT(*) AS lookups, COUNT(DISTINCT word_key) AS unique_words,
+                COUNT(CASE WHEN book_path = '' THEN 1 END) AS title_matched_history,
+                COUNT(CASE WHEN was_known = 1 THEN 1 END) AS known_relookups,
+                COUNT(CASE WHEN source = 'reading' AND was_known IS NULL THEN 1 END) AS unknown_status,
+                (SELECT COUNT(*) FROM lookup_events JOIN book ON lookup_events.book_title = book.title
+                    WHERE lookup_events.book_path = '' AND lookup_events.source = 'history'
+                        AND book.path <> '' AND book.title <> '' AND NOT EXISTS (SELECT 1 FROM matching_title))
+                    AS ambiguous_history
+            FROM book_events;]], path, title)[1]
+        summary.repeats = self:query(BOOK_EVENTS .. [[
+            SELECT words.key, words.label, COUNT(*) AS lookups FROM book_events
+            JOIN words ON words.key = book_events.word_key GROUP BY words.key HAVING COUNT(*) > 1
+            ORDER BY lookups DESC, words.key LIMIT 10;]], path, title)
+        summary.chapters = self:query(BOOK_EVENTS .. [[
+            SELECT chapter, COUNT(*) AS lookups FROM book_events GROUP BY chapter
+            ORDER BY chapter = '', lookups DESC, chapter;]], path, title)
+        summary.known_words = self:query(BOOK_EVENTS .. [[
+            SELECT words.key, words.label, COUNT(*) AS lookups FROM book_events
+            JOIN words ON words.key = book_events.word_key WHERE was_known = 1 GROUP BY words.key
+            ORDER BY lookups DESC, words.key LIMIT 10;]], path, title)
+        return summary
+    end, true)
+end
+
+return Store

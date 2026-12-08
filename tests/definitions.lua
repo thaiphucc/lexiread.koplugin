@@ -1,0 +1,125 @@
+local Definitions = require("lexiread/definitions")
+
+local function find(rows, source, word)
+    return Definitions.find(rows, source, word)
+end
+
+do
+    local rows = {{
+        dict = "en-en", word = "conundrum",
+        definition = '<div style="color:#666666">/kəˈnʌn.dɹəm/</div><div><i>n.</i> '
+            .. '<span style="color:#666666">1.</span> '
+            .. '<b>brain-teaser, enigma, puzzle, riddle, crux</b> '
+            .. '<span style="color:#666666">&mdash; A difficult question or riddle, especially one using a play on words in the answer.</span>'
+            .. '<br/><i>&ldquo;an example&rdquo;</i></div>',
+    }}
+    local definition, hint = find(rows, "en-en", "conundrum")
+    assert(hint and hint:find("A difficult question or riddle", 1, true), hint)
+    assert(not hint:find("brain-teaser", 1, true), hint)
+    assert(not hint:find("&mdash;", 1, true), hint)
+    assert(not hint:find("&ldquo;", 1, true), hint)
+    assert(definition:find("A difficult question", 1, true))
+end
+
+do
+    local rows = {
+        { dict = "en-en", word = "ostensible", definition = '<div><i>adj.</i> 1. apparent, seeming &mdash; appearing as such but not necessarily so</div>' },
+        { dict = "en-en", word = "ostensibly", definition = '<div><i>adv.</i> 1. apparently, seemingly, on the face of it &mdash; from appearances alone</div>' },
+    }
+    local definition, hint = find(rows, "en-en", "ostensibly")
+    assert(hint == "from appearances alone", hint)
+    assert(definition:find("from appearances alone", 1, true))
+    assert(not find({ rows[1] }, "en-en", "ostensibly"), "a fuzzy neighbour must not supply the definition")
+end
+
+do
+    local rows = {{
+        dict = "en-en", word = "conundrum",
+        definition = '<div><i>n.</i> <b>riddle</b> &mdash; a difficult problem</div>',
+    }}
+    local definition, hint = find(rows, "en-en", "conundrums")
+    assert(hint == "a difficult problem", hint)
+    assert(definition:find("a difficult problem", 1, true))
+end
+
+do
+    local rows = {{
+        dict = "GCIDE Test", word = "bank",
+        definition = '\nBanc \\Banc\\, Bancus \\Ban"cus\\, Bank \\Bank\\, n. [OF. banc, LL.\n'
+            .. '   bancus. See {Bank}, n.]\n'
+            .. '   A bench; a high seat, or seat of distinction or judgment; a\n'
+            .. '   tribunal or court.\n'
+            .. '   [1913 Webster]\n',
+    }}
+    local definition, hint = find(rows, "GCIDE Test", "bank")
+    assert(hint and hint:find("A bench", 1, true), hint)
+    assert(not hint:find("Banc", 1, true), hint)
+    assert(definition:find("A bench", 1, true))
+end
+
+do
+    local rows = {{
+        dict = "WordNet Test", word = "bank",
+        definition = '\nbank\n    n 1: sloping land (especially the slope beside a body of water);\n'
+            .. '         "they pulled the canoe up on the bank"; "he sat on the bank\n'
+            .. '         of the river and watched the currents"\n'
+            .. '    2: a financial institution that accepts deposits\n'
+            .. '       [syn: {depository financial institution}, {bank}]\n',
+    }}
+    local definition, hint = find(rows, "WordNet Test", "bank")
+    assert(hint:find("sloping land (especially the slope beside a body of", 1, true), hint)
+    assert(not hint:find(";", 1, true), hint)
+    assert(definition:find("sloping land", 1, true), definition)
+    assert(not definition:find("a financial institution", 1, true), definition)
+end
+
+do
+    local rows = {{
+        dict = "English", word = "conundrum",
+        definition = "<b>conundrum</b><br/>1. A difficult problem.<br/>2. A riddle.",
+    }}
+    local definition, hint = find(rows, "English", "conundrum")
+    assert(hint == "A difficult problem.", hint)
+    assert(definition == "A difficult problem.", definition)
+end
+
+do
+    local rows = {
+        { dictionary = "Other", dict = "Other", word = "conundrum", definition = "wrong source" },
+        { dict = "English", word = "conundrum", definition = "<b>conundrum</b><br/>1. A difficult problem." },
+    }
+    local definition, hint = find(rows, "English", "conundrum")
+    assert(hint == "A difficult problem.", hint)
+    assert(not definition:find("wrong source", 1, true))
+    assert(not find(rows, "Missing", "conundrum"))
+end
+
+do
+    local rows = {{
+        dict = "WordNet Test", word = "ostensibly",
+        definition = '\nostensibly\n    adv 1: from appearances alone; "irrigation often produces bumper\n'
+            .. '           crops from apparently desert land"; "the child is seemingly healthy"\n',
+    }}
+    local definition, hint = find(rows, "WordNet Test", "ostensibly")
+    assert(hint == "from appearances alone", hint)
+    assert(definition:find("from appearances alone", 1, true))
+end
+
+do
+    local rows = {{
+        dict = "en-en", word = "bank",
+        definition = '<div><i>n.</i> <span>5.</span> <i>(countable)</i> '
+            .. '<span>An institution where one can place and borrow money.</span></div>',
+    }}
+    local definition, hint = find(rows, "en-en", "bank")
+    assert(hint == "An institution where one can place and borrow money.", hint)
+    assert(definition:find("An institution", 1, true))
+end
+
+assert(not find({}, "English", "word"))
+assert(not find({ { dict = "English", definition = "A thing." } }, "English", "word"),
+    "a result without a headword must not be cached")
+assert(not find({ { dict = "English", word = "word", no_result = true, definition = "A thing." } }, "English", "word"))
+assert(not find({ { dict = "English", word = "worth", definition = "A thing of value." } }, "English", "word"))
+
+print("Definition tests passed")

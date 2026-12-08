@@ -1,0 +1,469 @@
+local Blitbuffer = require("ffi/blitbuffer")
+local DataStorage = require("datastorage")
+local InfoMessage = require("ui/widget/infomessage")
+local Device = require("device")
+local Screen = Device.screen
+local T = require("ffi/util").template
+local Trapper = require("ui/trapper")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local lfs = require("libs/libkoreader-lfs")
+local logger = require("logger")
+local _ = require("gettext")
+
+local Compat = require("lexiread/compat")
+local Definitions = require("lexiread/definitions")
+local History = require("lexiread/history")
+local Library = require("lexiread/library")
+local Lookup = require("lexiread/lookup")
+local Overlay = require("lexiread/overlay")
+local Store = require("lexiread/store")
+local Words = require("lexiread/words")
+
+local LexiRead = WidgetContainer:extend{ name = "lexiread", is_doc_only = false }
+local BUTTON_ID = "lexiread_lookups"
+local KNOWN_BUTTON_ID = "lexiread_known"
+local DICTIONARY_BATCH = 16
+local STYLES = { _("Underline"), _("Dotted underline"), _("Gray highlight") }
+local STYLE_IDS = { "underline", "dotted", "gray" }
+local HINT_POSITIONS = { "above", "below" }
+
+function LexiRead:notify(message)
+    UIManager:show(InfoMessage:new{ text = message })
+end
+
+function LexiRead:run(action, interactive)
+    local ok, result, detail = pcall(action)
+    if ok then return result, detail end
+    logger.warn("LexiRead:", result)
+    if interactive then
+        self:notify(_("LexiRead could not complete this action. See the KOReader log for details."))
+    end
+end
+
+function LexiRead:database()
+    if not self.store then
+        self.store = Store.open(require("lua-ljsqlite3/init"),
+            self.settings_dir .. "/lexiread.sqlite3", os.time())
+    end
+    return self.store
+end
+
+function LexiRead:init()
+    self.settings_dir = DataStorage:getSettingsDir()
+    self.ui.menu:registerToMainMenu(self)
+    if self.document and self.ui.dictionary then
+        self:attachDictionary(self.ui.dictionary)
+    end
+end
+
+function LexiRead:attachDictionary(dictionary)
+    self.dictionary = dictionary
+    self.original_lookup = dictionary.onLookupWord
+    local original = self.original_lookup
+    self.lookup_wrapper = function(dict, word, is_sane, boxes, highlight, link, close_callback)
+        self:captureLookup(dict, word, is_sane, highlight, close_callback)
+        return original(dict, word, is_sane, boxes, highlight, link, close_callback)
+    end
+    dictionary.onLookupWord = self.lookup_wrapper
+    if not dictionary.addToDictButtons then return end
+    self.original_show_dict = dictionary.showDict
+    local show_dict = self.original_show_dict
+    if show_dict then
+        self.show_wrapper = function(dict, word, results, ...)
+            self:cacheDefinition(word, results)
+            local lookup_word = { word = word }
+            self.count_button.text_func = function()
+                local row = self:getPopupWord(lookup_word)
+                return T(_("Lookups: %1 · Details"), row and row.lookup_count or 0)
+            end
+            return show_dict(dict, word, results, ...)
+        end
+        dictionary.showDict = self.show_wrapper
+    end
+    self.count_button = {
+        id = BUTTON_ID,
+        text = _("LexiRead"),
+        conditional = true,
+        show_func = function(popup)
+            local row = self:getPopupWord(popup)
+            return row ~= nil
+        end,
+        callback = function(popup)
+            self:run(function()
+                Library.showProfile(self, Words.key(popup.lookupword or popup.word))
+            end, true)
+        end,
+    }
+    dictionary:addToDictButtons(self.count_button)
+    dictionary:addToDictButtons{
+        id = KNOWN_BUTTON_ID,
+        text = _("I already know this word"),
+        conditional = true,
+        show_func = function(popup)
+            local row = self:getPopupWord(popup)
+            return row and row.status == "tracked"
+        end,
+        callback = function(popup)
+            self:run(function()
+                local key = Words.key(popup.lookupword or popup.word)
+                self:database():setStatus(key, "known")
+                self.popup_key = nil
+                self:updateMark(key, true)
+                popup:onClose()
+            end, true)
+        end,
+    }
+end
+
+function LexiRead:getPopupWord(popup)
+    if popup.is_wiki then return end
+    local key = Words.key(popup.lookupword or popup.word)
+    if key == "" then return end
+    if self.popup_key ~= key then
+        self.popup_key = key
+        self.popup_word = self:run(function() return self:database():getWord(key) end)
+    end
+    return self.popup_word
+end
+
+function LexiRead:captureLookup(dictionary, word, is_sane, highlight, close_callback)
+    if not highlight or highlight ~= self.ui.highlight or close_callback then return end
+    self:run(function()
+        self:trackLookup(Lookup.fromSelection(self.ui, dictionary, os.time(), word, is_sane, highlight, close_callback))
+    end)
+end
+
+function LexiRead:trackLookup(event)
+    if event and self:database():recordReadingLookup(event) then
+        self.popup_key = nil
+        self:updateMark(Words.key(event.word))
+        self:createCards(Words.key(event.word))
+    end
+end
+
+function LexiRead:cacheDefinition(word, results)
+    if not results or not results[1] then return end
+    self:run(function()
+        local source = self:hintDictionary()
+        if not source then return end
+        local key = Words.key(word)
+        if key == "" then return end
+        local definition, hint = Definitions.find(results, source, word)
+        local store = self:database()
+        if definition and store:getWord(key) then
+            store:saveDefinition(key, source, definition, hint)
+            self:updateMark(key)
+            self:createCards(key)
+        end
+    end)
+end
+
+function LexiRead:hintDictionary()
+    local source = self:database():getSetting("hint_dictionary")
+    if not source or source == "" then return end
+    if not self.dictionary then return source end
+    for _, name in ipairs(self.dictionary.enabled_dict_names or {}) do
+        if name == source then return source end
+    end
+end
+
+function LexiRead:createCards(key)
+    local store = self:database()
+    local source = self:hintDictionary()
+    if source then
+        store:createEligibleCards(store:getSetting("lookup_threshold") or 3, source, os.time(), key)
+    end
+end
+
+function LexiRead:prepareDefinitions()
+    if not self.dictionary or not self.dictionary.rawSdcv or self.definition_job then return end
+    local source = self:hintDictionary()
+    if not source then return end
+    local store = self:database()
+    local threshold = store:getSetting("lookup_threshold") or 3
+    local cursor = ""
+    local token = {}
+    self.definition_job = token
+    local function step()
+        if self.definition_job ~= token then return end
+        Trapper:wrap(function()
+            local next_cursor = self:run(function()
+                if self:hintDictionary() ~= source then return end
+                local rows, following = store:missingDefinitions(source, threshold, DICTIONARY_BATCH, cursor)
+                if #rows == 0 then return end
+                local words = {}
+                for index, row in ipairs(rows) do words[index] = row.label end
+                local cancelled, results = self.dictionary:rawSdcv(words, { source }, false, false)
+                if cancelled or not results or self.definition_job ~= token then return end
+                store:transaction(function()
+                    for index, row in ipairs(rows) do
+                        local definition, hint = Definitions.find(results[index], source, row.key)
+                        if definition then store:saveDefinition(row.key, source, definition, hint) end
+                    end
+                end)
+                self:createCards()
+                self:refreshOverlay(true)
+                return following
+            end, true)
+            if self.definition_job ~= token then return end
+            if next_cursor then
+                cursor = next_cursor
+                UIManager:scheduleIn(0.4, step)
+            else
+                self.definition_job = nil
+            end
+        end)
+    end
+    UIManager:nextTick(step)
+end
+
+function LexiRead:onInlineTap(gesture, hit)
+    local position = gesture.pos
+    if not self.overlay or not position or not self.dictionary then return end
+    hit = hit or self.overlay:hit(position.x, position.y)
+    if not hit then return end
+    if Device:canExternalDictLookup() and G_reader_settings:isTrue("external_dict_lookup") then
+        self:notify(_("Select KOReader's local dictionary mode to open inline lookups."))
+        return true
+    end
+    self:run(function()
+        self:trackLookup(Lookup.fromInline(self.ui, os.time(), hit))
+    end)
+    return self.dictionary:onLookupWord(hit.text, true, hit.boxes)
+end
+
+function LexiRead:onReaderReady()
+    Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID)
+    self:run(function() self:database() end)
+    if not self.ui.rolling or not self.view.registerViewModule
+        or not self.document.file:lower():match("%.epub$") then return end
+
+    self.overlay = Overlay.new(self.document, Blitbuffer.COLOR_BLACK, math.max(1, Screen:scaleBySize(1)),
+        function(err) logger.warn("LexiRead overlay:", err) end)
+    self.view:registerViewModule(self.name, self.overlay)
+    self.inline_zones = {{
+        id = "lexiread_lookup",
+        ges = "tap",
+        screen_zone = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 },
+        overrides = { "tap_forward", "tap_backward", "readermenu_tap", "readermenu_ext_tap",
+            "readerconfigmenu_tap", "readerconfigmenu_ext_tap" },
+        handler = function(gesture) return self:onInlineTap(gesture) end,
+    }}
+    self.ui:registerTouchZones(self.inline_zones)
+    Compat.forwardInlineTaps(self.ui,
+        function(x, y) return self.overlay and self.overlay:hit(x, y) end,
+        function(gesture, hit) return self:onInlineTap(gesture, hit) end)
+    self:run(function()
+        self:refreshOverlay()
+        if self:database():getSetting("history_imported") then self:prepareDefinitions() end
+    end)
+end
+
+function LexiRead:refreshOverlay(redraw)
+    if not self.overlay then return end
+    local store = self:database()
+    local enabled = store:getSetting("overlay_enabled") ~= 0
+    self.threshold = store:getSetting("lookup_threshold") or 3
+    local source = self:hintDictionary()
+    local style = store:getSetting("overlay_underline") ~= 0 and STYLE_IDS[store:getSetting("overlay_style") or 1]
+    local hint_position = store:getSetting("overlay_hints") ~= 0 and HINT_POSITIONS[store:getSetting("hint_position") or 1]
+    self.overlay:configure(enabled, style or nil, enabled and store:eligible(self.threshold, source) or {}, hint_position or nil)
+    if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
+end
+
+function LexiRead:updateMark(key, redraw)
+    if not self.overlay or not self.overlay.enabled then return end
+    local row = self:database():getWord(key)
+    local marker
+    if row and row.status == "tracked" and row.lookup_count >= self.threshold then
+        local source = self:hintDictionary()
+        marker = source and self:database():wordHint(key, source) or true
+    end
+    if self.overlay.eligible[key] == marker then return end
+    self.overlay.eligible[key] = marker
+    self.overlay:resetLayout()
+    if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
+end
+
+function LexiRead:invalidatePage()
+    if self.overlay then self.overlay:resetLayout() end
+end
+
+LexiRead.onPageUpdate = LexiRead.invalidatePage
+LexiRead.onPosUpdate = LexiRead.invalidatePage
+LexiRead.onSetDimensions = LexiRead.invalidatePage
+LexiRead.onSetViewMode = LexiRead.invalidatePage
+
+function LexiRead:onCloseDocument()
+    self.definition_job = nil
+    Compat.releaseInlineTaps(self.ui)
+    if self.inline_zones then self.ui:unRegisterTouchZones(self.inline_zones) end
+    if self.overlay and self.view.view_modules[self.name] == self.overlay then
+        self.view.view_modules[self.name] = nil
+    end
+    self.overlay = nil
+    if self.dictionary and self.dictionary.onLookupWord == self.lookup_wrapper then
+        self.dictionary.onLookupWord = self.original_lookup
+    end
+    if self.dictionary and self.dictionary.showDict == self.show_wrapper then
+        self.dictionary.showDict = self.original_show_dict
+    end
+    if self.dictionary and self.dictionary._dict_buttons then
+        self.dictionary._dict_buttons[BUTTON_ID] = nil
+        self.dictionary._dict_buttons[KNOWN_BUTTON_ID] = nil
+    end
+    self.dictionary = nil
+    self:onCloseWidget()
+end
+
+function LexiRead:onCloseWidget()
+    local store = self.store
+    self.store = nil
+    if store then self:run(function() store:close() end) end
+end
+
+function LexiRead:importHistory()
+    local db = self:database()
+    if db:getSetting("history_imported") then
+        self:notify(_("The KOReader dictionary history has already been imported."))
+        return
+    end
+    local path = self.settings_dir .. "/lookup_history.lua"
+    local mode, attr_error, code = lfs.attributes(path, "mode")
+    if not mode and code == 2 then
+        self:notify(_("KOReader has no saved dictionary history."))
+        return
+    end
+    if mode ~= "file" then error(attr_error or "History path is not a file") end
+    local file = assert(io.open(path, "rb"))
+    local input, read_error = file:read(History.MAX_BYTES + 1)
+    file:close()
+    if read_error then error(read_error) end
+    local entries = History.parse(input or "")
+    local added, status = db:importHistory(entries)
+    self.popup_key = nil
+    self:refreshOverlay(true)
+    self:createCards()
+    self:prepareDefinitions()
+    if status == "already_imported" then
+        self:notify(_("The KOReader dictionary history has already been imported."))
+    else
+        self:notify(T(_("Imported lookup records: %1"), added))
+    end
+end
+
+function LexiRead:setting(key, default)
+    return self:run(function() return self:database():getSetting(key) end) or default
+end
+
+function LexiRead:changeSetting(key, value)
+    self:run(function()
+        self:database():setSetting(key, value)
+        self:refreshOverlay(true)
+        if key == "lookup_threshold" or key == "hint_dictionary" then
+            self.definition_job = nil
+            self:createCards()
+            self:prepareDefinitions()
+        end
+    end, true)
+end
+
+function LexiRead:dictionaryMenu()
+    local dictionaries = {{
+        text = _("None"), checked_func = function() return self:setting("hint_dictionary", "") == "" end,
+        callback = function() self:changeSetting("hint_dictionary", "") end,
+    }}
+    local seen = {}
+    local dictionary = self.dictionary or self.ui.dictionary
+    for _, name in ipairs(dictionary and dictionary.enabled_dict_names or {}) do
+        if not seen[name] then
+            seen[name] = true
+            dictionaries[#dictionaries + 1] = {
+                text = name,
+                checked_func = function() return self:setting("hint_dictionary", "") == name end,
+                callback = function() self:changeSetting("hint_dictionary", name) end,
+            }
+        end
+    end
+    return dictionaries
+end
+
+function LexiRead:addToMainMenu(items)
+    local thresholds, styles, positions = {}, {}, {}
+    for _, threshold in ipairs({ 1, 2, 3, 5, 10 }) do
+        thresholds[#thresholds + 1] = {
+            text = tostring(threshold),
+            checked_func = function() return self:setting("lookup_threshold", 3) == threshold end,
+            callback = function() self:changeSetting("lookup_threshold", threshold) end,
+        }
+    end
+    for index, label in ipairs(STYLES) do
+        styles[#styles + 1] = {
+            text = label,
+            checked_func = function() return self:setting("overlay_style", 1) == index end,
+            callback = function() self:changeSetting("overlay_style", index) end,
+        }
+    end
+    for index, label in ipairs({ _("Above the word"), _("Below the word") }) do
+        positions[#positions + 1] = {
+            text = label,
+            checked_func = function() return self:setting("hint_position", 1) == index end,
+            callback = function() self:changeSetting("hint_position", index) end,
+        }
+    end
+    local function toggle(label, key, default)
+        return {
+            text = label,
+            checked_func = function() return self:setting(key, default) == 1 end,
+            callback = function() self:changeSetting(key, 1 - self:setting(key, default)) end,
+        }
+    end
+    items.lexiread = {
+        text = _("LexiRead"),
+        sorting_hint = "tools",
+        sub_item_table = {
+            {
+                text = _("This book"),
+                enabled_func = function() return self.document ~= nil end,
+                callback = function() self:run(function() require("lexiread/bookstats").show(self) end, true) end,
+            },
+            {
+                text = _("Vocabulary library"),
+                callback = function() self:run(function() Library.show(self) end, true) end,
+            },
+            {
+                text = _("Review"),
+                callback = function() self:run(function() require("lexiread/review").show(self) end, true) end,
+            },
+            {
+                text = _("Reading assistance"),
+                sub_item_table = {
+                    toggle(_("Show assistance in EPUBs"), "overlay_enabled", 1),
+                    { text = _("Minimum lookups"), sub_item_table = thresholds },
+                    toggle(_("Show Word Wise hints"), "overlay_hints", 1),
+                    { text = _("Word Wise position"), sub_item_table = positions },
+                    toggle(_("Underline or highlight words"), "overlay_underline", 1),
+                    { text = _("Mark style"), sub_item_table = styles },
+                    toggle(_("Resume assistance when looked up again"), "reopen_known", 1),
+                },
+            },
+            {
+                text = _("Dictionaries and history"),
+                sub_item_table = {{
+                    text = _("English–English dictionary"),
+                    sub_item_table_func = function() return self:dictionaryMenu() end,
+                }, {
+                    text = _("Import KOReader dictionary history"),
+                    callback = function() self:run(function() self:importHistory() end, true) end,
+                }, {
+                    text = _("Prepare hints and cards from saved lookups"),
+                    enabled_func = function() return self.document ~= nil end,
+                    callback = function() self:run(function() self:prepareDefinitions() end, true) end,
+                }},
+            },
+        },
+    }
+end
+
+return LexiRead

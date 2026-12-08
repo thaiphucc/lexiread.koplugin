@@ -1,0 +1,397 @@
+local Font = require("ui/font")
+local RenderText = require("ui/rendertext")
+local Utf8 = require("ffi/util")
+local Util = require("util")
+local Words = require("lexiread/words")
+
+local Overlay = {}
+Overlay.__index = Overlay
+
+local MAX_WORDS_SCANNED = 1400
+local MAX_MARKED_WORDS = 24
+local MAX_HINT_BYTES = 160
+local MAX_LAYOUT_PIXELS = 240000
+local HINT_FONT_SIZES = { 14, 12, 10 }
+
+function Overlay.new(document, color, thickness, on_error)
+    return setmetatable({
+        document = document, color = color, thickness = thickness,
+        on_error = on_error, eligible = {},
+    }, Overlay)
+end
+
+function Overlay:resetLayout()
+    self.page = nil
+    self.rendered = nil
+end
+
+function Overlay:configure(enabled, style, eligible, hint_position)
+    self.enabled = enabled
+    self.style = style
+    self.eligible = eligible
+    self.hint_position = hint_position
+    self.failed = nil
+    self:resetLayout()
+    if enabled and hint_position then
+        -- Font:getFace can open font files. Do it when settings change, outside paint.
+        self.faces = {}
+        for _, size in ipairs(HINT_FONT_SIZES) do
+            local face = Font:getFace("smallinfofont", size)
+            if face then self.faces[#self.faces + 1] = face end
+        end
+    end
+end
+
+local function clip(box, width, height)
+    local left = math.max(0, math.floor(box.x))
+    local top = math.max(0, math.floor(box.y))
+    local right = math.min(width, math.ceil(box.x + box.w))
+    local bottom = math.min(height, math.ceil(box.y + box.h))
+    if right > left and bottom > top then
+        return { x = left, y = top, w = right - left, h = bottom - top }
+    end
+end
+
+local function byteAt(node, char_offset)
+    if node.ascii then return char_offset + 1 end
+    if node.char_offset > char_offset then
+        node.char_offset, node.byte = 0, 1
+    end
+    while node.char_offset < char_offset do
+        local _, last = node.text:find(Util.UTF8_CHAR_PATTERN, node.byte)
+        if not last then return end
+        node.char_offset = node.char_offset + 1
+        node.byte = last + 1
+    end
+    return node.byte
+end
+
+local function wordText(document, start, finish, node)
+    -- Visible word boundaries are confined to a text node. CRE uses character
+    -- offsets in XPointers. Reading that node preserves the native selection,
+    -- which getTextFromXPointers() replaces even with draw_selection=false.
+    local path, first_char = start:match("^(.*)%.(%d+)$")
+    if not path then path, first_char = start, 0 end
+    local end_path, last_char = finish:match("^(.*)%.(%d+)$")
+    if path ~= end_path then return end
+    if node.path ~= path then
+        node.path = path
+        node.text = document:getTextFromXPointer(start)
+        node.ascii = node.text and not node.text:find("[\128-\255]")
+        node.char_offset, node.byte = 0, 1
+    end
+    if not node.text then return end
+    local first_byte = byteAt(node, tonumber(first_char))
+    local end_byte = byteAt(node, tonumber(last_char))
+    if first_byte and end_byte then return node.text:sub(first_byte, end_byte - 1) end
+end
+
+function Overlay:scan(first, last, width, height)
+    local document = self.document
+    local marks = {}
+    local node = {}
+    local start = document:getPrevVisibleWordStart(first) or first
+    for _ = 1, MAX_WORDS_SCANNED do
+        if not start or (last and document:compareXPointers(start, last) ~= 1) then break end
+        local finish = document:getNextVisibleWordEnd(start)
+        if not finish or document:compareXPointers(start, finish) ~= 1 then break end
+        if document:compareXPointers(first, finish) == 1 then
+            local text = wordText(document, start, finish, node)
+            local key = Words.key(text)
+            local value = self.eligible[key]
+            local hint = self.hint_position and type(value) == "string" and Words.clean(value)
+            if value and (self.style or (hint and hint ~= "")) then
+                local boxes = {}
+                local original = document:getScreenBoxesFromPositions(start, finish, true)
+                for _, box in ipairs(original) do
+                    local on_screen = clip(box, width, height)
+                    if on_screen then boxes[#boxes + 1] = on_screen end
+                end
+                if #boxes > 0 then
+                    local whole = #original == 1 and boxes[1].h == original[1].h
+                        and boxes[1].w == original[1].w
+                        and document:compareXPointers(start, first) ~= 1
+                        and (not last or document:compareXPointers(last, finish) ~= 1)
+                    marks[#marks + 1] = {
+                        key = key, text = text, pos0 = start, pos1 = finish, boxes = boxes,
+                        hint_text = whole and hint and #hint <= MAX_HINT_BYTES and hint or nil,
+                    }
+                    if #marks == MAX_MARKED_WORDS then break end
+                end
+            end
+        end
+        local next_start = document:getNextVisibleWordStart(start)
+        if not next_start or document:compareXPointers(start, next_start) ~= 1 then break end
+        start = next_start
+    end
+    return marks
+end
+
+local function brightness(buffer, x, y)
+    return buffer:getPixel(x, y):getColor8().a
+end
+
+local function blank(buffer, x, y, w, h, background, budget)
+    if x < 0 or y < 0 or x + w > buffer:getWidth() or y + h > buffer:getHeight() then return false end
+    for row = y, y + h - 1 do
+        if budget then
+            if budget.left < w then return nil end
+            budget.left = budget.left - w
+        end
+        for column = x, x + w - 1 do
+            if brightness(buffer, column, row) ~= background then return false end
+        end
+    end
+    return true
+end
+
+local function inkEdge(buffer, box, background, budget)
+    -- Word boxes describe selections and can include vertical leading.
+    for y = box.y, box.y + box.h - 1 do
+        local clear = blank(buffer, box.x, y, box.w, 1, background, budget)
+        if clear == nil then return end
+        if not clear then return y end
+    end
+end
+
+local function measureHint(face, text)
+    if Util.fixUtf8(text, "") ~= text then return end
+    local pen, left, right, top, bottom = 0, 0, 0, 0, 0
+    local previous
+    for char in text:gmatch(Util.UTF8_CHAR_PATTERN) do
+        local code = Utf8.utf8charcode(char)
+        -- KOReader can load fallback font files during glyph lookup. Hints use the
+        -- preloaded face and keep the configured mark when a glyph is unavailable.
+        if not code or code < 32 or not face.ftsize:hasGlyph(code) then return end
+        local glyph = RenderText:getGlyph(face, code)
+        if previous then pen = pen + face.ftsize:getKerning(previous, code) end
+        left = math.min(left, pen + glyph.l)
+        right = math.max(right, pen + glyph.l + glyph.bb:getWidth())
+        top = math.max(top, glyph.t)
+        bottom = math.max(bottom, glyph.bb:getHeight() - glyph.t)
+        pen = pen + glyph.ax
+        previous = code
+    end
+    return { left = left, top = top, w = right - left, h = top + bottom }
+end
+
+local function fitHint(face, text, max_width)
+    local size = measureHint(face, text)
+    if size and size.w > 0 and size.w <= max_width then return text, size end
+    local bare = text:gsub("…$", "")
+    local words = {}
+    for word in bare:gmatch("%S+") do words[#words + 1] = word end
+    for count = #words - 1, 1, -1 do
+        local candidate = table.concat(words, " ", 1, count) .. "..."
+        size = measureHint(face, candidate)
+        if size and size.w > 0 and size.w <= max_width then return candidate, size end
+    end
+end
+
+local function overlaps(a, b)
+    return a.x < b.x + b.w and b.x < a.x + a.w
+        and a.y < b.y + b.h and b.y < a.y + a.h
+end
+
+local function clearOf(box, obstacles)
+    for _, other in ipairs(obstacles) do
+        if overlaps(box, other) then return false end
+    end
+    return true
+end
+
+function Overlay:placeHint(mark, source, limits, obstacles, budget)
+    if not mark.hint_text or mark.hint_text == "" then return end
+    local anchor = mark.boxes[1]
+    local background = brightness(source, 0, anchor.y + math.floor(anchor.h / 2))
+    if background < 192 then return end
+    local above = self.hint_position == "above"
+    -- A below-word hint starts under the selection box, not under the glyph:
+    -- the box also holds the underline, which must not cut through the gloss.
+    local edge = above and inkEdge(source, anchor, background, budget) or anchor.y + anchor.h
+    if not edge then return end
+    local pad = self.thickness
+    local max_width = math.min(limits.width / 2, anchor.w + anchor.h * 6)
+    local best
+    for _, face in ipairs(self.faces) do
+        if face.size <= anchor.h * 0.65 then
+            local text, size = fitHint(face, mark.hint_text, max_width)
+            if text and size and size.h > 0 then
+                if text == mark.hint_text then
+                    best = { text = text, size = size, face = face }
+                    break
+                end
+                if not best or #text > #best.text then
+                    best = { text = text, size = size, face = face }
+                end
+            end
+        end
+    end
+    if not best then return end
+    local size, face = best.size, best.face
+    local centered = math.floor(anchor.x + (anchor.w - size.w) / 2)
+    local x = math.max(pad, math.min(centered, limits.width - size.w - pad))
+    local y = above and edge - size.h - 2 * pad or edge + 1 + 2 * pad
+    local direction = above and -1 or 1
+    -- Keep the gloss attached to its word even when moving it clear of
+    -- taller neighboring glyphs or another hint.
+    for shift = 0, math.floor(face.size / 3) do
+        local top = y + shift * direction
+        local rect = { x = x - pad, y = top - pad, w = size.w + 2 * pad, h = size.h + 2 * pad }
+        if rect.y < limits.top or rect.y + rect.h > limits.bottom then break end
+        if clearOf(rect, obstacles) then
+            local clear = blank(source, rect.x, rect.y, rect.w, rect.h, background, budget)
+            if clear == nil then return end
+            if clear then
+                obstacles[#obstacles + 1] = rect
+                return {
+                    rect = rect, face = face, background = background,
+                    pen_x = x - size.left, baseline = top + size.top,
+                    text = best.text,
+                }
+            end
+        end
+    end
+end
+
+local function lineBox(box, thickness)
+    local line = math.min(box.h, thickness)
+    return { x = box.x, y = box.y + box.h - line, w = box.w, h = line }
+end
+
+function Overlay:pageMarks(source, width, height, hint_bottom)
+    local document = self.document
+    if self.view.view_mode ~= "page" or document:getVisiblePageCount() ~= 1 then return end
+    local number = document:getCurrentPage(true)
+    local current_pos = document:getCurrentPos()
+    local cached = self.page
+    if cached and cached.number == number and cached.pos == current_pos
+        and cached.width == width and cached.height == height and cached.hint_bottom == hint_bottom then
+        return cached.marks
+    end
+    -- The Lua wrapper cannot forward CRE's internal-page flag. Only books with
+    -- hidden flows need it to keep the bookmarks and page count in the same order.
+    local function pageStart(page)
+        if document.hide_nonlinear_flows then return document._document:getPageXPointer(page, true) end
+        return document:getPageXPointer(page)
+    end
+    local first = pageStart(number)
+    if not first or first == "" then return end
+    local last
+    if number < document:getPageCount(true) then
+        last = pageStart(number + 1)
+        if not last or last == "" or document:compareXPointers(first, last) ~= 1 then return end
+    end
+    local marks = self:scan(first, last, width, hint_bottom)
+    if self.hint_position and source and self.faces[1] then
+        local obstacles = {}
+        if self.style and self.style ~= "gray" then
+            for _, mark in ipairs(marks) do
+                for _, box in ipairs(mark.boxes) do
+                    obstacles[#obstacles + 1] = lineBox(box, self.thickness)
+                end
+            end
+        end
+        local limits = { width = width, top = document:getHeaderHeight(), bottom = hint_bottom }
+        local budget = { left = MAX_LAYOUT_PIXELS }
+        for _, mark in ipairs(marks) do
+            mark.hint = self:placeHint(mark, source, limits, obstacles, budget)
+        end
+    end
+    self.page = {
+        number = number, pos = current_pos, width = width, height = height,
+        hint_bottom = hint_bottom, marks = marks,
+    }
+    return marks
+end
+
+function Overlay:paintMark(buffer, x, y, box)
+    if self.style == "gray" then
+        buffer:darkenRect(x + box.x, y + box.y, box.w, box.h, 0.15)
+    else
+        local line = lineBox(box, self.thickness)
+        if self.style == "dotted" then
+            for offset = 0, line.w - 1, line.h * 3 do
+                buffer:paintRect(x + line.x + offset, y + line.y, math.min(line.h, line.w - offset), line.h, self.color)
+            end
+        else
+            buffer:paintRect(x + line.x, y + line.y, line.w, line.h, self.color)
+        end
+    end
+end
+
+local function offsetBox(box, x, y)
+    return { x = x + box.x, y = y + box.y, w = box.w, h = box.h }
+end
+
+function Overlay:paint(buffer, x, y)
+    -- ReaderView paints the original CRE buffer at this same offset.
+    local offset = self.view.state.offset
+    x, y = math.floor(x + offset.x), math.floor(y + offset.y)
+    local source = self.document.buffer
+    local area = self.view.visible_area
+    local width, height = area.w, area.h
+    if source then width, height = source:getWidth(), source:getHeight() end
+    local hint_bottom = height
+    if self.view.footer_visible then
+        hint_bottom = math.min(height, math.floor(self.view.dimen.h - offset.y - self.view.footer:getHeight()))
+    end
+    local marks = self:pageMarks(source, width, height, hint_bottom)
+    local rendered = {}
+    for _, mark in ipairs(marks or {}) do
+        local hint = mark.hint
+        local hint_box = hint and offsetBox(hint.rect, x, y)
+        -- ReaderView can draw UI indicators and saved highlights after the book.
+        -- Recheck the live buffer so an otherwise valid hint won't cover them.
+        if hint_box and not blank(buffer, hint_box.x, hint_box.y, hint_box.w, hint_box.h, hint.background) then
+            hint_box = nil
+        end
+        if self.style or hint_box then
+            local boxes = {}
+            for _, box in ipairs(mark.boxes) do
+                if self.style then self:paintMark(buffer, x, y, box) end
+                boxes[#boxes + 1] = offsetBox(box, x, y)
+            end
+            if hint_box then
+                RenderText:renderUtf8Text(buffer, x + hint.pen_x, y + hint.baseline,
+                    hint.face, hint.text or mark.hint_text, true, false, self.color)
+            end
+            rendered[#rendered + 1] = {
+                hint_box = hint_box,
+                word = { key = mark.key, text = mark.text, pos0 = mark.pos0, pos1 = mark.pos1, boxes = boxes },
+            }
+        end
+    end
+    self.rendered = rendered
+end
+
+function Overlay:paintTo(buffer, x, y)
+    self.rendered = nil
+    if not self.enabled or self.failed or (not self.style and not self.hint_position)
+        or not next(self.eligible) then return end
+    local ok, err = pcall(self.paint, self, buffer, x, y)
+    if not ok then
+        self.failed = true
+        self:resetLayout()
+        self.on_error(err)
+    end
+end
+
+local function contains(box, x, y)
+    return x >= box.x and x < box.x + box.w and y >= box.y and y < box.y + box.h
+end
+
+function Overlay:hit(x, y)
+    if not self.rendered then return end
+    -- A hint can sit in the leading included in a word's selection box.
+    for _, item in ipairs(self.rendered) do
+        if item.hint_box and contains(item.hint_box, x, y) then return item.word end
+    end
+    for _, item in ipairs(self.rendered) do
+        for _, box in ipairs(item.word.boxes) do
+            if contains(box, x, y) then return item.word end
+        end
+    end
+end
+
+return Overlay
