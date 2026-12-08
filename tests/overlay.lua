@@ -31,12 +31,13 @@ package.loaded["ui/rendertext"] = {
             bb = { getWidth = function() return width end, getHeight = function() return height end },
         }
     end,
-    renderUtf8Text = function(self, buffer, x, baseline, face, text)
+    renderUtf8Text = function(self, buffer, x, baseline, face, text, _aligned, _justified, color)
         local glyph = self:getGlyph(face)
         local rect = { x = x, y = baseline - glyph.t, w = #text * glyph.ax, h = glyph.bb:getHeight() }
         rect.text = text
+        rect.color = color
         buffer.hints[#buffer.hints + 1] = rect
-        buffer:paintRect(rect.x, rect.y, rect.w, rect.h, 0)
+        buffer:paintRect(rect.x, rect.y, rect.w, rect.h, color)
     end,
 }
 
@@ -221,6 +222,22 @@ do
     local bb = destination()
     overlay:paintTo(bb, 3, 2)
     assert(bb.hints[1].w == 56, "Use the largest hint font that fits")
+end
+
+do
+    local Blitbuffer = require("ffi/blitbuffer")
+    local overlay, doc = fixture()
+    local source = makeBuffer(150, 110)
+    source:paintRect(0, 0, 150, 110, 40)
+    source:paintRect(39, 41, 34, 12, 255)
+    doc.buffer = source
+    overlay:configure(true, nil, { haven = "refuge" }, "above")
+    local bb = makeBuffer(178, 146)
+    bb:paintRect(0, 0, 178, 146, 40)
+    bb:paintRect(46, 51, 34, 12, 255)
+    overlay:paintTo(bb, 3, 2)
+    local hint = assert(bb.hints[1], "A dark page must still render the hint")
+    assert(hint.color == Blitbuffer.COLOR_WHITE, "Dark-page hint ink must be light")
 end
 
 do

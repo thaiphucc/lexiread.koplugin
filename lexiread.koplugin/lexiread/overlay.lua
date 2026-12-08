@@ -1,3 +1,4 @@
+local Blitbuffer = require("ffi/blitbuffer")
 local Font = require("ui/font")
 local RenderText = require("ui/rendertext")
 local Utf8 = require("ffi/util")
@@ -203,8 +204,9 @@ end
 function Overlay:placeHint(mark, source, limits, obstacles, budget)
     if not mark.hint_text or mark.hint_text == "" then return end
     local anchor = mark.boxes[1]
+    -- Sample the page behind the word so a dark-mode page can still carry a
+    -- light hint and underline.
     local background = brightness(source, 0, anchor.y + math.floor(anchor.h / 2))
-    if background < 192 then return end
     local above = self.hint_position == "above"
     -- A below-word hint starts under the selection box, not under the glyph:
     -- the box also holds the underline, which must not cut through the gloss.
@@ -305,17 +307,21 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
     return marks
 end
 
-function Overlay:paintMark(buffer, x, y, box)
+function Overlay:paintMark(buffer, x, y, box, ink, dark)
     if self.style == "gray" then
-        buffer:darkenRect(x + box.x, y + box.y, box.w, box.h, 0.15)
+        if dark then
+            buffer:lightenRect(x + box.x, y + box.y, box.w, box.h, 0.15)
+        else
+            buffer:darkenRect(x + box.x, y + box.y, box.w, box.h, 0.15)
+        end
     else
         local line = lineBox(box, self.thickness)
         if self.style == "dotted" then
             for offset = 0, line.w - 1, line.h * 3 do
-                buffer:paintRect(x + line.x + offset, y + line.y, math.min(line.h, line.w - offset), line.h, self.color)
+                buffer:paintRect(x + line.x + offset, y + line.y, math.min(line.h, line.w - offset), line.h, ink)
             end
         else
-            buffer:paintRect(x + line.x, y + line.y, line.w, line.h, self.color)
+            buffer:paintRect(x + line.x, y + line.y, line.w, line.h, ink)
         end
     end
 end
@@ -347,14 +353,22 @@ function Overlay:paint(buffer, x, y)
             hint_box = nil
         end
         if self.style or hint_box then
+            local anchor = mark.boxes[1]
+            local background = hint and hint.background
+            if not background and source and anchor then
+                background = brightness(source, 0, anchor.y + math.floor(anchor.h / 2))
+            end
+            background = background or 255
+            local dark = background < 128
+            local ink = dark and Blitbuffer.COLOR_WHITE or self.color
             local boxes = {}
             for _, box in ipairs(mark.boxes) do
-                if self.style then self:paintMark(buffer, x, y, box) end
+                if self.style then self:paintMark(buffer, x, y, box, ink, dark) end
                 boxes[#boxes + 1] = offsetBox(box, x, y)
             end
             if hint_box then
                 RenderText:renderUtf8Text(buffer, x + hint.pen_x, y + hint.baseline,
-                    hint.face, hint.text or mark.hint_text, true, false, self.color)
+                    hint.face, hint.text or mark.hint_text, true, false, ink)
             end
             rendered[#rendered + 1] = {
                 hint_box = hint_box,
