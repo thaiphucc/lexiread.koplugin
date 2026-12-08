@@ -1,5 +1,7 @@
 # UX review from native KOReader probes
 
+> Historical first-pass review. The labels and layouts it describes were redesigned after the independent HCI audits; the current specification is [the redesign](redesign.md), with detailed artifacts under [docs/hci](hci/). The screenshot paths and native probe commands remain valid.
+
 Reviewed through the real Linux KOReader 2026.07.1 GUI under WSLg at 600×800, not from mockups. Each probe starts from a disposable profile and writes PNGs plus a log under `.lexiread-local/ux/<profile>-probe.*/`.
 
 ## Surfaces exercised

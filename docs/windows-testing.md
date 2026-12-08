@@ -11,10 +11,14 @@ Generate two test books and local dictionary fixtures. The real dictionary test 
 ~~~powershell
 python tests/make_fixtures.py .lexiread-local/fixtures
 python tools/fetch_dictionary.py
+python tools/fetch_test_books.py
 wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.sh test
 wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.sh dictionaries
+wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.sh real-world
 wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.sh launch stock first
 ~~~
+
+`tools/fetch_test_books.py` downloads Alice's Adventures in Wonderland and The Adventures of Sherlock Holmes from Project Gutenberg, verifies their SHA-256 and keeps them in `.lexiread-local/books/`. `tests/windows.sh real-world` extracts 20 real words and 9 inflected forms and checks them against en-en, GCIDE and WordNet. See [real books](real-books.md).
 
 `tools/fetch_dictionary.py` downloads the pinned `en-en` StarDict used by the real-dictionary test into `.lexiread-local/dicts/en-en/`, verifies the SHA-256 and records its licence and sources. It is not part of the plugin ZIP. See [dictionaries](dictionaries.md) for the source list and expected glosses.
 
@@ -22,13 +26,21 @@ Use **launch zenos** or **launch simpleui** for their own profiles after putting
 
 Use **probe stock**, **probe zenos** and **probe simpleui** to exercise the dictionary, Word Wise overlay and native touch handlers. Add **en-en** to run against the downloaded real dictionary, for example **probe stock en-en**. The probe creates a fresh profile each time. The runner saves screenshots and a log under **.lexiread-local/ux**.
 
-The probe now also opens the word-profile timeline, **This book**, the vocabulary library and **Review**, reveals a card and grades it. The latest matrix is 01-dictionary through 10-review-answer; the log ends with `LEXIREAD NATIVE PASS`. See [the UX review](ux-review.md) for the findings.
+The probe now also opens the word-profile timeline, **This book**, **My words** and **Review**, reveals a card and grades it. The latest matrix is 01-dictionary through 10-review-answer; the log ends with `LEXIREAD NATIVE PASS`. See [the redesign](redesign.md) and [HCI audit](hci/heuristic-evaluation.md).
+
+Run a real book through the same native UI:
+
+~~~powershell
+wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.sh probe-real stock .lexiread-local/books/alice.epub curious
+wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.sh probe-real zenos .lexiread-local/books/alice.epub curious
+~~~
+
 
 ## Manual reading check
 
-1. Open **first.epub** and select **LexiRead Test English** as the English–English dictionary. Hold **conundrum** three times and verify the popup's counter.
+1. Open **first.epub**, then **Tools → More tools → LexiRead → Word Wise → Hint dictionary** and choose an English–English dictionary. Hold **conundrum** three times and verify the popup's counter and the **Word profile** row.
 2. Open **second.epub**. Check Word Wise above the same word, then switch its position to below. Tap the word or its hint and check that the counter increases once.
-3. Tap **I already know this word**. Both reading aids disappear. Repeat the lookup with reactivation enabled and again with reactivation disabled.
-4. Open **This book** and compare the activity with the word's full timeline. From **Review**, reveal the card, grade it and reopen the page to check the saved schedule.
+3. Tap **I already know this word**. Both reading aids disappear and the explanation appears. Repeat with **Start helping again after a lookup** enabled and disabled.
+4. Open **This book's lookups** and compare the activity with the word's full history. From **Review**, tap **Show meaning**, check the interval labels, grade a card and reopen the page to check the saved schedule.
 5. Repeat on the three reader configurations before testing on Kobo or Kindle. Check a small viewport, larger fonts and both screen orientations on the real reader.
 6. With `en-en` selected, confirm a longer gloss is shortened at a word boundary and still opens its popup when tapped above and below the word.
