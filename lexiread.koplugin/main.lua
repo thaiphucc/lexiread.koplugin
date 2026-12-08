@@ -9,9 +9,8 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
-local GetText = require("gettext")
-local _ = GetText
-local N_ = GetText.ngettext
+local _ = require("gettext")
+local N_ = _.ngettext
 
 local Compat = require("lexiread/compat")
 local Definitions = require("lexiread/definitions")
@@ -176,7 +175,7 @@ function LexiRead:hintDictionary()
     local source = self:database():getSetting("hint_dictionary")
     if not source or source == "" then return end
     if not self.dictionary then return source end
-    for _, name in ipairs(self.dictionary.enabled_dict_names or {}) do
+    for name_index, name in ipairs(self.dictionary.enabled_dict_names or {}) do
         if name == source then return source end
     end
 end
@@ -225,9 +224,11 @@ function LexiRead:prepareDefinitions()
                 UIManager:scheduleIn(0.4, step)
             else
                 self.definition_job = nil
+                self.definition_step = nil
             end
         end)
     end
+    self.definition_step = step
     UIManager:nextTick(step)
 end
 
@@ -310,6 +311,10 @@ LexiRead.onSetViewMode = LexiRead.invalidatePage
 
 function LexiRead:onCloseDocument()
     self.definition_job = nil
+    if self.definition_step then
+        UIManager:unschedule(self.definition_step)
+        self.definition_step = nil
+    end
     Compat.releaseInlineTaps(self.ui)
     if self.inline_zones then self.ui:unRegisterTouchZones(self.inline_zones) end
     if self.overlay and self.view.view_modules[self.name] == self.overlay then
@@ -390,7 +395,7 @@ function LexiRead:dictionaryMenu()
     }}
     local seen = {}
     local dictionary = self.dictionary or self.ui.dictionary
-    for _, name in ipairs(dictionary and dictionary.enabled_dict_names or {}) do
+    for name_index, name in ipairs(dictionary and dictionary.enabled_dict_names or {}) do
         if not seen[name] then
             seen[name] = true
             dictionaries[#dictionaries + 1] = {
@@ -435,6 +440,7 @@ function LexiRead:menuState()
         threshold = self:setting("lookup_threshold", 3),
         mark_style = self:setting("overlay_style", 1),
         reopen_known = self:setting("reopen_known", 1),
+        history_imported = self:setting("history_imported", 0) == 1,
     }
 end
 
@@ -447,7 +453,7 @@ end
 
 function LexiRead:thresholdMenu()
     local rows = {}
-    for _, threshold in ipairs({ 1, 2, 3, 5, 10 }) do
+    for threshold_index, threshold in ipairs({ 1, 2, 3, 5, 10 }) do
         rows[#rows + 1] = {
             text = tostring(threshold),
             checked_func = function() return self:setting("lookup_threshold", 3) == threshold end,
@@ -491,14 +497,16 @@ end
 
 function LexiRead:wordwiseMenu(rows)
     local menu = {}
-    for _, row in ipairs(rows) do
+    for row_index, row in ipairs(rows) do
         local item
         if row.id == "show_wordwise" then
             item = self:toggleItem(row, "overlay_enabled", 1)
         elseif row.id == "dictionary" then
             item = {
                 text = row.text,
-                mandatory_func = function() return self:hintDictionary() or _("Choose") end,
+                text_func = function()
+                    return Navigation.menu_text({ text = row.text, mandatory = self:hintDictionary() or _("Choose") })
+                end,
                 sub_item_table_func = function() return self:dictionaryMenu() end,
             }
         elseif row.id == "show_hints" then
@@ -506,15 +514,22 @@ function LexiRead:wordwiseMenu(rows)
         elseif row.id == "position" then
             item = {
                 text = row.text,
-                mandatory_func = function()
-                    return self:setting("hint_position", 1) == 2 and _("Below") or _("Above")
+                text_func = function()
+                    return Navigation.menu_text({
+                        text = row.text,
+                        mandatory = self:setting("hint_position", 1) == 2 and _("Below") or _("Above"),
+                    })
                 end,
                 sub_item_table = self:positionMenu(),
             }
         elseif row.id == "threshold" then
             item = {
                 text = row.text,
-                mandatory_func = function() return tostring(self:setting("lookup_threshold", 3)) end,
+                text_func = function()
+                    return Navigation.menu_text({
+                        text = row.text, mandatory = tostring(self:setting("lookup_threshold", 3)),
+                    })
+                end,
                 sub_item_table = self:thresholdMenu(),
             }
         elseif row.id == "mark_words" then
@@ -522,8 +537,11 @@ function LexiRead:wordwiseMenu(rows)
         elseif row.id == "mark_style" then
             item = {
                 text = row.text,
-                mandatory_func = function()
-                    return STYLES[self:setting("overlay_style", 1)] or STYLES[1]
+                text_func = function()
+                    return Navigation.menu_text({
+                        text = row.text,
+                        mandatory = STYLES[self:setting("overlay_style", 1)] or STYLES[1],
+                    })
                 end,
                 sub_item_table = self:styleMenu(),
             }
@@ -537,10 +555,11 @@ end
 
 function LexiRead:historyMenu(rows)
     local menu = {}
-    for _, row in ipairs(rows) do
+    for row_index, row in ipairs(rows) do
         if row.id == "import" then
             menu[#menu + 1] = {
                 text = row.text,
+                enabled_func = function() return row.enabled ~= false end,
                 callback = function() self:run(function() self:importHistory() end, true) end,
             }
         elseif row.id == "build" then
@@ -558,28 +577,35 @@ function LexiRead:addToMainMenu(items)
     local state = self:menuState()
     local model = Navigation.root(state)
     local root = {}
-    for _, row in ipairs(model) do
+    for row_index, row in ipairs(model) do
         local item
         if row.id == "review" then
             item = {
-                text = row.text, mandatory = row.mandatory,
+                text = row.text,
+                text_func = function() return Navigation.menu_text(row) end,
                 callback = function() self:run(function() require("lexiread/review").show(self) end, true) end,
             }
         elseif row.id == "words" then
             item = {
-                text = row.text, mandatory = row.mandatory,
+                text = row.text,
+                text_func = function() return Navigation.menu_text(row) end,
                 callback = function() self:run(function() Library.show(self) end, true) end,
             }
         elseif row.id == "book" then
             item = {
-                text = row.text, mandatory = row.mandatory,
+                text = row.text,
+                text_func = function()
+                    return Navigation.menu_text({ text = row.text, mandatory = self.document == nil and _("Open a book") or nil })
+                end,
                 enabled_func = function() return self.document ~= nil end,
                 callback = function() self:run(function() require("lexiread/bookstats").show(self) end, true) end,
             }
         elseif row.id == "wordwise" then
             item = {
                 text = row.text,
-                mandatory_func = function() return self:wordwiseState() end,
+                text_func = function()
+                    return Navigation.menu_text({ text = row.text, mandatory = self:wordwiseState() })
+                end,
                 sub_item_table = self:wordwiseMenu(row.children),
             }
         elseif row.id == "history" then
@@ -590,7 +616,9 @@ function LexiRead:addToMainMenu(items)
     items.lexiread = {
         text = _("LexiRead"),
         sorting_hint = "tools",
-        mandatory = state.due > 0 and T(_("%1 due"), state.due) or nil,
+        text_func = function()
+            return state.due > 0 and T(_("LexiRead (%1 due)"), state.due) or _("LexiRead")
+        end,
         sub_item_table = root,
     }
 end

@@ -368,7 +368,30 @@ local function run()
     local top = UIManager:getTopmostVisibleWidget()
     if top and top ~= ui then UIManager:close(top) end
     UIManager:forceRePaint()
-    logger.info("LEXIREAD NATIVE CHECK", "This book, library, review and grade")
+
+    ui.menu:onShowMenu()
+    local main_menu = waitFor("reader main menu", 5, function()
+        local widget = ui.menu.menu_container and ui.menu.menu_container[1]
+        if widget and widget.tab_item_table then return widget end
+    end, visibleWidget)
+    local function findMenu(items, label)
+        for _, item in ipairs(items or {}) do
+            if item.text == label then return item end
+            local found = findMenu(item.sub_item_table, label)
+            if found then return found end
+        end
+    end
+    local lexiread_item = ui.menu.menu_items and ui.menu.menu_items.lexiread
+        or findMenu(main_menu.tab_item_table, _("LexiRead"))
+    assert(lexiread_item, "LexiRead menu item missing")
+    main_menu:onMenuSelect(lexiread_item)
+    UIManager:forceRePaint()
+    screenshot("11-main-menu")
+    local wordwise_item = assert(findMenu(lexiread_item.sub_item_table, _("Word Wise")), "Word Wise menu missing")
+    main_menu:onMenuSelect(wordwise_item)
+    UIManager:forceRePaint()
+    screenshot("12-word-wise-menu")
+    logger.info("LEXIREAD NATIVE CHECK", "This book, library, review, grade, root and Word Wise menu")
 end
 
 local probe = coroutine.create(run)

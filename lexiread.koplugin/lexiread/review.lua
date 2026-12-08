@@ -1,11 +1,13 @@
 local T = require("ffi/util").template
 local TextViewer = require("ui/widget/textviewer")
 local UIManager = require("ui/uimanager")
+local time = require("ui/time")
 local _ = require("gettext")
 
 local FSRS = require("lexiread/fsrs")
 local Schedule = require("lexiread/schedule")
 local Review = {}
+Review.GRADE_GUARD = 0.35
 local Session = {}
 Session.__index = Session
 
@@ -80,6 +82,8 @@ function Session:nextCard()
 end
 
 function Session:grade(card, rating)
+    if self.grade_after and time.now() < self.grade_after then return end
+    self.grade_after = nil
     local now = os.time()
     local saved = self.store:gradeCard(card, rating, now, FSRS.schedule(card, rating, now))
     self:close()
@@ -115,6 +119,7 @@ function Session:showCard(revealed)
         buttons = { { button(_("Show meaning"), function() self:showCard(true) end) } }
     end
 
+    self.grade_after = revealed and time.now() + Review.GRADE_GUARD or nil
     viewer = TextViewer:new{
         title = T(_("Review · %1 of %2"), self.position, #self.cards),
         text = revealed and answerFor(card) or card.label,

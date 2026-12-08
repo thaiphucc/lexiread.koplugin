@@ -14,6 +14,13 @@ function Navigation.status_label(status)
     return status_labels[status] or status
 end
 
+function Navigation.menu_text(row)
+    if row.mandatory and row.mandatory ~= "" then
+        return T(_("%1 (%2)"), row.text, row.mandatory)
+    end
+    return row.text
+end
+
 function Navigation.library_row(row)
     return {
         text = row.label,
@@ -52,9 +59,13 @@ local function wordwise_rows(state)
     }
 end
 
-local function history_rows()
+local function history_rows(state)
+    local imported = state.history_imported == true
     return {
-        { id = "import", text = _("Import KOReader history") },
+        {
+            id = "import", text = imported and _("KOReader history imported") or _("Import KOReader history"),
+            enabled = not imported,
+        },
         { id = "build", text = _("Build hints from earlier lookups") },
     }
 end
@@ -80,7 +91,7 @@ function Navigation.root(state)
             id = "wordwise", text = _("Word Wise"), mandatory = Navigation.wordwise_state(state),
             children = wordwise_rows(state),
         },
-        { id = "history", text = _("History and data"), children = history_rows() },
+        { id = "history", text = _("History and data"), children = history_rows(state) },
     }
 end
 

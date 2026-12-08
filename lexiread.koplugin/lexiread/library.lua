@@ -5,9 +5,8 @@ local Screen = require("device").screen
 local T = require("ffi/util").template
 local TextViewer = require("ui/widget/textviewer")
 local UIManager = require("ui/uimanager")
-local GetText = require("gettext")
-local _ = GetText
-local N_ = GetText.ngettext
+local _ = require("gettext")
+local N_ = _.ngettext
 
 local Navigation = require("lexiread/navigation")
 local Words = require("lexiread/words")

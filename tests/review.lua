@@ -1,10 +1,11 @@
 local saved = {}
-for _, name in ipairs({ "ui/widget/textviewer", "ui/uimanager", "lexiread/review" }) do
+for _, name in ipairs({ "ui/widget/textviewer", "ui/uimanager", "ui/time", "lexiread/review" }) do
     saved[name] = package.loaded[name]
     package.loaded[name] = nil
 end
 
 local UI = { shown = nil, closed = 0 }
+local clock = 100
 package.loaded["ui/widget/textviewer"] = {
     new = function(_, opts) return opts end,
 }
@@ -15,6 +16,7 @@ package.loaded["ui/uimanager"] = {
         if UI.shown == widget then UI.shown = nil end
     end,
 }
+package.loaded["ui/time"] = { now = function() return clock end }
 local Review = require("lexiread/review")
 
 local function button(widget, label)
@@ -66,12 +68,17 @@ do
     local grade = button(UI.shown, "Good")
     assert(grade, "Review must offer grade buttons")
     assert(grade.text:find("Good", 1, true) and (grade.text:find("d", 1, true) or grade.text:find("m", 1, true)))
+    local revealed_view = UI.shown
+    grade.callback()
+    assert(UI.shown == revealed_view, "An immediate tap after revealing must not grade")
+    clock = clock + 1
     grade.callback()
     assert(#notices == 0, "Finishing one of two cards must not announce completion")
     assert(UI.shown.title == "Review · 2 of 2", UI.shown.title)
     local reveal_second = button(UI.shown, "Show meaning")
     assert(reveal_second, "The second card must still reveal")
     reveal_second.callback()
+    clock = clock + 1
     local grade_second = button(UI.shown, "Good")
     assert(grade_second, "The second card must still grade")
     grade_second.callback()
