@@ -278,6 +278,27 @@ function Store:createEligibleCards(threshold, dictionary, now, key)
     self:write(sql .. " ON CONFLICT (word_key) DO NOTHING;", unpack(args))
 end
 
+function Store:wordCount()
+    return self:query("SELECT COUNT(*) AS total FROM words;")[1].total
+end
+
+function Store:dueCount(now, day_start, max_new)
+    local row = self:query([[
+        WITH ready AS (
+            SELECT cards.word_key, cards.due_at, cards.reviews
+            FROM cards JOIN words ON words.key = cards.word_key
+            JOIN definitions ON definitions.word_key = cards.word_key
+                AND definitions.dictionary = cards.dictionary
+            WHERE cards.due_at <= ? AND words.status = 'tracked'
+        ), new_cards AS (
+            SELECT * FROM ready WHERE reviews = 0 ORDER BY due_at, word_key
+            LIMIT MAX(0, ? - (SELECT COUNT(*) FROM reviews WHERE review_number = 1 AND reviewed_at >= ?))
+        )
+        SELECT (SELECT COUNT(*) FROM ready WHERE reviews > 0)
+            + (SELECT COUNT(*) FROM new_cards) AS total;]], now, max_new, day_start)[1]
+    return row.total
+end
+
 function Store:dueCards(now, day_start, max_new, limit)
     return self:query([[
         WITH ready AS (

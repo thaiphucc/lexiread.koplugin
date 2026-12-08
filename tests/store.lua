@@ -136,6 +136,7 @@ local function testDefinitionsAndReviews()
     assert(db:eligible(1, source).alpha == "First letter" and db:eligible(1, source).beta == true)
     assert(#db:missingDefinitions(source, 1, 5) == 0)
 
+    assert(db:wordCount() == 4)
     db:createEligibleCards(2, source, 120, "beta")
     assert(#db:dueCards(120, 100, 3, 10) == 0)
     db:createEligibleCards(1, source, 120, "alpha")
@@ -144,6 +145,7 @@ local function testDefinitionsAndReviews()
     db:createEligibleCards(1, source, 120)
     db:createEligibleCards(1, "Another dictionary", 120)
     assert(#db:dueCards(119, 100, 3, 10) == 0 and #db:dueCards(120, 100, 3, 10) == 3)
+    assert(db:dueCount(120, 100, 3) == 3)
     due = db:dueCards(120, 100, 1, 10)
     local card = due[1]
     assert(#due == 1 and card.definition == "First letter\nA second sense" and card.dictionary == source)
@@ -154,6 +156,7 @@ local function testDefinitionsAndReviews()
     assert(db:gradeCard(card, 3, 120, schedule))
     assert(not db:gradeCard(card, 3, 200, schedule))
     assert(#db:dueCards(199, 100, 1, 10) == 0)
+    assert(db:dueCount(120, 100, 3) == 2)
 
     if LEXIREAD_TEST_DB then
         db:close()
@@ -173,6 +176,7 @@ local function testDefinitionsAndReviews()
     db:setStatus("alpha", "tracked")
     due = db:dueCards(200, 200, 1, 10)
     assert(#due == 2 and due[1].key == "alpha" and due[2].key == "gamma")
+    assert(db:dueCount(200, 200, 1) == 2)
     db:close()
 end
 
