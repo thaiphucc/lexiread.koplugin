@@ -50,6 +50,7 @@ do
     assert(shown.title == "My words", shown.title)
     assert(shown.items[1].text == "No words yet", shown.items[1].text)
     assert(shown.items[2].text:find("Look up a word", 1, true))
+    assert(shown.is_enable_shortcut == false, "Empty library rows must not advertise keyboard shortcuts")
 end
 
 do

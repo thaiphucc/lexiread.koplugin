@@ -197,7 +197,7 @@ local function showSearch(search, on_change)
         buttons = {{
             { text = _("Cancel"), id = "close", callback = function() UIManager:close(input) end },
             {
-                text = _("Search"),
+                text = _("Search"), id = "search",
                 is_enter_default = true,
                 callback = function()
                     local text = Words.clean(input:getInputText())
@@ -219,6 +219,7 @@ function Library.show(plugin)
         items_per_page = PAGE_SIZE + 5,
     }
     if db:wordCount() == 0 then
+        menu.is_enable_shortcut = false
         menu:switchItemTable(_("My words"), {
             { text = _("No words yet"), bold = true, select_enabled = false },
             { text = _("Look up a word while reading. It will appear here."), dim = true, select_enabled = false },

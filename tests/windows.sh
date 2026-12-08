@@ -80,6 +80,40 @@ if [[ "$action" == real-world ]]; then
     printf 'REAL WORLD PASS: %s checks\n' "$checks"
     exit 0
 fi
+if [[ "$action" == showcase-empty || "$action" == showcase-populated ]]; then
+    cd "$app"
+    if [[ "$action" == showcase-empty ]]; then
+        mkdir -p "$HOME/lexiread-test/profiles"
+        KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/showcase-empty.XXXXXXXX")"
+        mkdir -p "$KO_HOME"/{patches,plugins,data/dict,books}
+        cp -a "$root/lexiread.koplugin" "$KO_HOME/plugins/"
+        cp -a "$root/.lexiread-local/fixtures/dictionary" "$KO_HOME/data/dict/dictionary"
+        cp -a "$root/.lexiread-local/dicts/en-en/en-en" "$KO_HOME/data/dict/en-en"
+        cp "$root/.lexiread-local/fixtures/"*.epub "$KO_HOME/books/"
+        mode=empty
+    else
+        KO_HOME="$(ls -dt "$HOME/lexiread-test/profiles/stock-probe."* 2>/dev/null | head -1)"
+        [[ -n "$KO_HOME" ]] || { printf 'No populated stock-probe profile found\n' >&2; exit 2; }
+        rm -rf "$KO_HOME/plugins/lexiread.koplugin"
+        cp -a "$root/lexiread.koplugin" "$KO_HOME/plugins/"
+        mode=populated
+    fi
+    mkdir -p "$KO_HOME/patches"
+    cp "$root/tests/showcase_probe.lua" "$KO_HOME/patches/2-lexiread-showcase.lua"
+    export KO_HOME
+    export LEXIREAD_SHOWCASE="$mode"
+    export LEXIREAD_NATIVE_SCREENSHOTS="$root/.lexiread-local/ux/showcase-$mode"
+    rm -rf "$LEXIREAD_NATIVE_SCREENSHOTS"
+    mkdir -p "$LEXIREAD_NATIVE_SCREENSHOTS"
+    log="$LEXIREAD_NATIVE_SCREENSHOTS/probe.log"
+    if ./reader.lua "$KO_HOME/books/first.epub" > "$log" 2>&1; then
+        grep -E 'LEXIREAD SHOWCASE' "$log"
+    else
+        tail -n 65 "$log" >&2
+        exit 1
+    fi
+    exit 0
+fi
 if [[ "$action" == probe-real ]]; then
     profile=stock
     if (( $# > 0 )) && [[ "$1" == stock || "$1" == zenos || "$1" == simpleui ]]; then
@@ -211,6 +245,6 @@ case "$action" in
             exit 1
         fi ;;
     *)
-        printf 'Usage: %s [test [suite] | dictionaries | real-world | launch [profile] [book] | probe [profile] [dictionary] | probe-real [profile] <book.epub> <word>\n' "$0" >&2
+        printf 'Usage: %s [test [suite] | dictionaries | real-world | showcase-empty | showcase-populated | launch [profile] [book] | probe [profile] [dictionary] | probe-real [profile] <book.epub> <word>\n' "$0" >&2
         exit 2 ;;
 esac
