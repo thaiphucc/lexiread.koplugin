@@ -75,7 +75,7 @@ assert(review_settings.id == "review_settings")
 local review_groups = review_settings.children
 assert(review_groups == nil, "The root row is a navigation entry, not a group")
 local review_model = Navigation.review_rows({
-    review_new_per_day = 4, review_card_mode = 1,
+    review_new_per_day = 7, review_card_mode = 1,
     review_target_retention = 3, review_undo_depth = 2,
 })
 assert(#review_model == 4)

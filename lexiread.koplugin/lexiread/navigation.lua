@@ -12,21 +12,24 @@ Navigation.HINT_SPACING = {
 Navigation.DEFAULT_HINT_SPACING = 2
 Navigation.OPTIONS = {
     auto_hint_level = {
-        { label = _("Only hardest") },
-        { label = _("Rare words") },
-        { label = _("Balanced") },
-        { label = _("More words") },
-        { label = _("All levels") },
+        { label = _("Only hardest"), value = 1 },
+        { label = _("Rare words"), value = 2 },
+        { label = _("Balanced"), value = 3 },
+        { label = _("More words"), value = 4 },
+        { label = _("All levels"), value = 5 },
         default = 3,
     },
     auto_hint_specialized = {
-        { label = _("Include from Rare words") },
-        { label = _("Always include") },
-        { label = _("Exclude") },
+        { label = _("Include from Rare words"), value = 1 },
+        { label = _("Always include"), value = 2 },
+        { label = _("Exclude"), value = 3 },
         default = 1,
     },
     review_new_per_day = {
         { label = _("Off"), value = 0 },
+        { label = "1", value = 1 },
+        { label = "2", value = 2 },
+        { label = "3", value = 3 },
         { label = "5", value = 5 },
         { label = "10", value = 10 },
         { label = "20", value = 20 },
@@ -34,7 +37,7 @@ Navigation.OPTIONS = {
         { label = "50", value = 50 },
         { label = "100", value = 100 },
         { label = _("No limit"), value = -1 },
-        default = 4,
+        default = 7,
     },
     review_day_start = {
         { label = _("Midnight"), value = 0 },

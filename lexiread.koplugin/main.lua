@@ -469,9 +469,12 @@ function LexiRead:autoHintSettings()
     elseif self:setting("auto_hint_awl", 1) == 0 then
         legacy_specialized = 3
     end
+    local level_index = self:setting("auto_hint_level", legacy_level)
+    local specialized_index = self:setting("auto_hint_specialized", legacy_specialized)
     return {
-        level = self:setting("auto_hint_level", legacy_level),
-        specialized = self:setting("auto_hint_specialized", legacy_specialized),
+        level = Navigation.option("auto_hint_level", level_index).value or level_index,
+        specialized = Navigation.option("auto_hint_specialized", specialized_index).value
+            or specialized_index,
     }
 end
 
@@ -481,7 +484,7 @@ function LexiRead:reviewSettings()
             or Navigation.option(key, default).value
     end
     return {
-        new_per_day = optionValue("review_new_per_day", 4),
+        new_per_day = optionValue("review_new_per_day", 7),
         day_start = optionValue("review_day_start", 1),
         order = optionValue("review_order", 1),
         session_size = optionValue("review_session_size", 1),
@@ -925,7 +928,7 @@ function LexiRead:menuState()
         auto_hints = self:setting("auto_hints", 1),
         auto_level = self:autoHintSettings().level,
         auto_specialized = self:autoHintSettings().specialized,
-        review_new_per_day = self:setting("review_new_per_day", 4),
+        review_new_per_day = self:setting("review_new_per_day", 7),
         review_card_mode = self:setting("review_card_mode", 1),
         review_target_retention = self:setting("review_target_retention", 3),
         review_undo_depth = self:setting("review_undo_depth", 2),

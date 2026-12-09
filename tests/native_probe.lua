@@ -406,7 +406,7 @@ local function run()
     screenshot("08-library")
     local library_word = library.item_table[1]
     library:onMenuHold(library_word)
-    assert(library_word.help_text and library_word.help_text:find("profile", 1, true),
+    assert(library_word.help_body and library_word.help_body:find("profile", 1, true),
         "Holding a word must show contextual help")
     local help_dialog = waitFor("library hold help", 5, function()
         local top = UIManager:getTopmostVisibleWidget()
@@ -473,9 +473,9 @@ local function run()
     session.list:onClose()
     assert(not plugin.review_session, "Closing Review must end its session")
 
-    local Schedule = require("lexiread/schedule")
-    local original_limit = Schedule.NEW_PER_DAY
-    Schedule.NEW_PER_DAY = 1
+    local original_limit = plugin:setting("review_new_per_day", 7)
+    plugin:changeSetting("review_new_per_day", 2) -- index 2 = 1/day
+    assert(plugin:reviewSettings().new_per_day == 1, "Native setting must resolve its index")
     assert(store:recordReadingLookup({ word = "ubiquitous", time = os.time() }))
     store:saveDefinition("ubiquitous", dictionary_name, "Present almost everywhere.", "Present almost everywhere.")
     store:createEligibleCards(1, dictionary_name, os.time(), "ubiquitous")
@@ -493,7 +493,8 @@ local function run()
     assert(limited.list.custom_title_bar.actions[1], "Undo missing after leaving Review").callback()
     assert(store:reviewCard(WORD).reviews == 0, "Undo after Back should restore the graded card")
     limited.list:onClose()
-    Schedule.NEW_PER_DAY = original_limit
+    plugin:changeSetting("review_new_per_day", original_limit)
+    assert(plugin:reviewSettings().new_per_day == 20, "Restore default new-card limit")
     logger.info("LEXIREAD NATIVE CHECK", "daily new-card limit, Back, and Undo")
 
     ui.menu:onShowMenu()
