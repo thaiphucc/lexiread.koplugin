@@ -15,7 +15,6 @@
 *.pdf
 
 # Internal docs, handoffs, and audits (local only)
-/AGENTS.md
 /skills-lock.json
 /docs/hci/
 /docs/OMP-HANDOFF.md
@@ -26,8 +25,7 @@
 /docs/real-books.md
 /docs/windows-testing.md
 
-# Local test suite
-/tests/
+# Host-specific test assets and private fixtures live in .lexiread-local.
 
 # Editors and operating systems
 .DS_Store

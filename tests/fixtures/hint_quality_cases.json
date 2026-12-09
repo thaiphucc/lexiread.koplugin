@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "description": "Shared Python/Lua hint-quality claims. A case with reject=true must produce at least one listed code; a case with reject=false must produce none.",
+  "cases": [
+    {
+      "id": "ostensibly-pure-frame",
+      "word": "ostensibly",
+      "gloss": "in an ostensible manner",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "ostensibly-real-explanation",
+      "word": "ostensibly",
+      "gloss": "seemingly, but maybe not truly",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "blackness-quality-frame",
+      "word": "blackness",
+      "gloss": "the quality of being black",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "cleanliness-state-frame",
+      "word": "cleanliness",
+      "gloss": "the state of being clean",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "cloudiness-y-restoration",
+      "word": "cloudiness",
+      "gloss": "the state of being cloudy",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "connectivity-inflection",
+      "word": "connectivity",
+      "gloss": "the state of being connected",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "exploration-act-frame",
+      "word": "exploration",
+      "gloss": "the act of exploring",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "kneel-act-frame",
+      "word": "kneel",
+      "gloss": "the act of kneeling",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "stickiness-y-restoration",
+      "word": "stickiness",
+      "gloss": "the quality of sticking",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "directionality-having-frame",
+      "word": "directionality",
+      "gloss": "having a direction",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    },
+    {
+      "id": "duckling-real-explanation",
+      "word": "duckling",
+      "gloss": "a young duck",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "kindness-concrete-instance",
+      "word": "kindness",
+      "gloss": "a kind act",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "childlike-simile",
+      "word": "childlike",
+      "gloss": "like a child",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "papery-comparison",
+      "word": "papery",
+      "gloss": "of or like paper",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "adoptee-partial-root",
+      "word": "adoptee",
+      "gloss": "an adopted person",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "winged-having-frame",
+      "word": "winged",
+      "gloss": "having wings",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "angrily-frequent-base",
+      "word": "angrily",
+      "gloss": "in an angry way",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "atomic-relational",
+      "word": "atomic",
+      "gloss": "relating to atoms",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "bit-numeric-ending",
+      "word": "bit",
+      "gloss": "A binary digit, generally represented as a 1 or 0.",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "khedive-numeric-ending",
+      "word": "khedive",
+      "gloss": "a Turkish viceroy who ruled Egypt between 1867 and 1914",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "symbol-label-ending",
+      "word": "are",
+      "gloss": "Symbol: a.",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "initialism-list-ending",
+      "word": "ymca",
+      "gloss": "Y, M, C, and A.",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "weaving-explained-headword",
+      "word": "weaving",
+      "gloss": "making cloth by weaving",
+      "reject": false,
+      "codes": []
+    },
+    {
+      "id": "headword-only",
+      "word": "argument",
+      "gloss": "argument",
+      "reject": true,
+      "codes": [
+        "E_HEADWORD_REPEAT",
+        "E_SELF_REFERENCE"
+      ]
+    },
+    {
+      "id": "fragment-terminal-and",
+      "word": "argument",
+      "gloss": "a reason for a claim and",
+      "reject": true,
+      "codes": [
+        "E_FRAGMENT"
+      ]
+    },
+    {
+      "id": "fragment-trailing-comma",
+      "word": "bank",
+      "gloss": "land beside a river,",
+      "reject": true,
+      "codes": [
+        "E_FRAGMENT"
+      ]
+    },
+    {
+      "id": "markup-wiki-link",
+      "word": "wiki",
+      "gloss": "a [[linked]] page",
+      "reject": true,
+      "codes": [
+        "E_MARKUP"
+      ]
+    },
+    {
+      "id": "markup-html",
+      "word": "html",
+      "gloss": "use <b>bold</b> text",
+      "reject": true,
+      "codes": [
+        "E_MARKUP"
+      ]
+    },
+    {
+      "id": "markup-entity",
+      "word": "entity",
+      "gloss": "the &amp; symbol",
+      "reject": true,
+      "codes": [
+        "E_MARKUP"
+      ]
+    },
+    {
+      "id": "distribution-act-frame",
+      "word": "distribution",
+      "gloss": "the act of distributing",
+      "reject": true,
+      "codes": [
+        "E_DERIVATIONAL_CIRCULARITY"
+      ]
+    }
+  ]
+}

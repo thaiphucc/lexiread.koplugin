@@ -1,0 +1,519 @@
+local old_path = package.path
+package.path = "./lexiread.koplugin/?.lua;" .. old_path
+local saved_modules = {}
+local mocked_modules = { "ffi/util", "ui/font", "ui/rendertext", "util", "lexiread/overlay" }
+for name_index, name in ipairs(mocked_modules) do saved_modules[name] = package.loaded[name] end
+package.loaded["lexiread/overlay"] = nil
+
+local font_loads = 0
+package.loaded["ui/font"] = {
+    getFace = function(_, name, size)
+        font_loads = font_loads + 1
+        return {
+            name = name, size = size,
+            ftsize = {
+                hasGlyph = function(_, code) return code < 128 end,
+                getKerning = function() return 0 end,
+            },
+        }
+    end,
+}
+package.loaded["ffi/util"] = { utf8charcode = string.byte }
+package.loaded["util"] = {
+    UTF8_CHAR_PATTERN = "[%z\1-\127\194-\253][\128-\191]*",
+    fixUtf8 = function(text) return text end,
+}
+package.loaded["ui/rendertext"] = {
+    getGlyph = function(_, face)
+        local width, height = math.floor(face.size / 2), math.floor(face.size * 0.6)
+        return {
+            ax = width, l = 0, t = height - 1,
+            bb = { getWidth = function() return width end, getHeight = function() return height end },
+        }
+    end,
+    renderUtf8Text = function(self, buffer, x, baseline, face, text, _aligned, _justified, color)
+        local glyph = self:getGlyph(face)
+        local rect = { x = x, y = baseline - glyph.t, w = #text * glyph.ax, h = glyph.bb:getHeight() }
+        rect.text = text
+        rect.color = color
+        rect.face = face
+        buffer.hints[#buffer.hints + 1] = rect
+        buffer:paintRect(rect.x, rect.y, rect.w, rect.h, color)
+    end,
+}
+
+local Overlay = require("lexiread/overlay")
+for name_index, name in ipairs(mocked_modules) do package.loaded[name] = saved_modules[name] end
+package.path = old_path
+
+local start_word = "/body/p/text().2"
+local end_word = "/body/p/text().7"
+local next_page = "/body/p/text().10"
+
+local function makeBuffer(width, height)
+    local rows = {}
+    local colors = {}
+    return {
+        hints = {}, rectangles = {},
+        getWidth = function() return width end,
+        getHeight = function() return height end,
+        getPixel = function(_, x, y)
+            assert(x >= 0 and y >= 0 and x < width and y < height)
+            local value = rows[y] and rows[y][x] or 255
+            if not colors[value] then colors[value] = { getColor8 = function() return { a = value } end } end
+            return colors[value]
+        end,
+        paintRect = function(self, x, y, w, h, color)
+            self.rectangles[#self.rectangles + 1] = { x = x, y = y, w = w, h = h }
+            for row = y, y + h - 1 do
+                rows[row] = rows[row] or {}
+                for column = x, x + w - 1 do rows[row][column] = color end
+            end
+        end,
+    }
+end
+
+local function fixture()
+    local box = { x = 38, y = 36, w = 36, h = 24 }
+    local source = makeBuffer(150, 110)
+    source:paintRect(39, 41, 34, 12, 0)
+    local doc = {
+        buffer = source, page = 1, visible_pages = 1, scans = 0,
+        getCurrentPos = function(self) return self.page * 90 end,
+        getCurrentPage = function(self, internal) assert(internal) return self.page end,
+        getPageCount = function(_, internal) assert(internal) return 2 end,
+        getPageXPointer = function(_, number) return number == 1 and start_word or next_page end,
+        getHeaderHeight = function() return 0 end,
+        getVisiblePageCount = function(self) return self.visible_pages end,
+        getPrevVisibleWordStart = function() return nil end,
+        getNextVisibleWordStart = function() return nil end,
+        getNextVisibleWordEnd = function(_, start)
+            return start == start_word and end_word or "/body/p/text().15"
+        end,
+        compareXPointers = function(_, a, b)
+            local first, last = tonumber(a:match("%.(%d+)$")), tonumber(b:match("%.(%d+)$"))
+            if first == last then return 0 end
+            return first < last and 1 or -1
+        end,
+        getTextFromXPointers = function()
+            error("Painting must preserve native selections")
+        end,
+        getTextFromXPointer = function(self)
+            self.scans = self.scans + 1
+            return "À Haven   other"
+        end,
+        getScreenBoxesFromPositions = function(_, start, finish, segments)
+            assert(start == start_word and finish == end_word and segments)
+            return { box }
+        end,
+    }
+    local overlay = Overlay.new(doc, 0, 1, error)
+    overlay.view = {
+        view_mode = "page",
+        state = { offset = { x = 4, y = 8 } },
+        visible_area = { w = 150, h = 110 },
+        dimen = { w = 166, h = 129 },
+    }
+    return overlay, doc, box
+end
+
+local function destination()
+    local buffer = makeBuffer(178, 146)
+    -- The book is painted at ReaderView's offset plus the parent origin (3, 2).
+    buffer:paintRect(46, 51, 34, 12, 0)
+    return buffer
+end
+
+do
+    local overlay, doc = fixture()
+    overlay:configure(true, nil, { haven = "refuge" }, "above")
+    local loaded = font_loads
+    local bb = destination()
+    assert(overlay:hit(52, 55) == nil, "The word is clickable only after a paint")
+    overlay:paintTo(bb, 3, 2)
+    local hint = assert(bb.hints[1], "The definition should fit above the word")
+    assert(51 - (hint.y + hint.h) >= 5, "Leave space for the guide between hint and word")
+    local word = assert(overlay:hit(hint.x, hint.y))
+    assert(word == overlay:hit(52, 55), "Tapping the hint or word returns the same occurrence")
+    assert(word.key == "haven" and word.text == "Haven" and word.pos0 == start_word and word.pos1 == end_word)
+    assert(word.boxes[1].x == 45 and word.boxes[1].y == 46, "Selection boxes are in screen coordinates")
+    assert(overlay:hit(10, 10) == nil)
+    local tip = bb.rectangles[#bb.rectangles]
+    assert(tip.x == 62 and tip.y == 49, "The guide should point toward the center of the word")
+    assert(font_loads == loaded, "Painting should not load font files")
+
+    local repainted = destination()
+    overlay:paintTo(repainted, 3, 2)
+    assert(#repainted.hints == 1 and doc.scans == 1, "Repaints reuse page geometry")
+    local obstructed = destination()
+    obstructed:paintRect(hint.x, hint.y, hint.w, hint.h, 80)
+    overlay:paintTo(obstructed, 3, 2)
+    assert(#obstructed.hints == 0 and overlay:hit(52, 55) == nil,
+        "A new UI element should prevent the cached hint and its tap target")
+    overlay:resetLayout()
+    assert(overlay:hit(hint.x, hint.y) == nil)
+    overlay:paintTo(destination(), 3, 2)
+    assert(doc.scans == 2)
+    doc.configurable = { line_spacing = 175 }
+    overlay:paintTo(destination(), 3, 2)
+    assert(doc.scans == 3, "Changing KOReader line spacing invalidates cached hint positions")
+    overlay.reader_highlight = { hold_pos = {} }
+    overlay:paintTo(destination(), 3, 2)
+    overlay.reader_highlight.hold_pos = nil
+    overlay:paintTo(destination(), 3, 2)
+    assert(doc.scans == 5, "Clearing the dictionary selection recalculates hint positions")
+    doc.page = 2
+    local turned = destination()
+    overlay:paintTo(turned, 3, 2)
+    assert(#turned.hints == 0 and overlay:hit(52, 55) == nil, "Page turns must discard old hints")
+end
+
+do
+    local overlay = fixture()
+    local function tipAt(spacing, side)
+        overlay:configure(true, nil, { haven = "refuge" }, side, nil, spacing)
+        local bb = destination()
+        overlay:paintTo(bb, 3, 2)
+        assert(bb.hints[1])
+        return bb.rectangles[#bb.rectangles].y, bb.hints[1]
+    end
+    assert(tipAt(1, "above") - tipAt(6, "above") == 5)
+    assert(tipAt(6, "below") - tipAt(1, "below") == 5)
+    local tip, label = tipAt(3, "below")
+    assert(tip < label.y, "A guide below the word must point upward")
+end
+
+for _, side in ipairs({ "above", "below" }) do
+    local overlay, doc = fixture()
+    local neighbor_y = side == "above" and 19 or 76
+    doc.buffer:paintRect(0, neighbor_y, 150, 6, 0)
+    overlay:configure(true, "solid", { haven = "refuge" }, side, nil, 1)
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0, "Reject a hint that would crowd the neighboring " .. side .. " line")
+    assert(overlay:hit(52, 55).key == "haven", "Keep the lookup mark when the gloss has no room")
+end
+
+do
+    local overlay = fixture()
+    overlay:configure(true, nil, { haven = "refuge" }, "below")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    local hint = assert(bb.hints[1])
+    assert(hint.y > 63, "Below mode must keep the hint below the word")
+    assert(overlay:hit(hint.x, hint.y).key == "haven")
+
+    overlay.view.footer_visible = true
+    overlay.view.footer = { getHeight = function() return 62 end }
+    bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0 and overlay:hit(52, 55) == nil, "Do not place hints under a visible footer")
+end
+
+do
+    local overlay = fixture()
+    overlay:configure(true, "solid", { haven = "refuge" }, "below")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    local underline = bb.rectangles[2]
+    assert(underline.y == 64, "Underline follows the lowest visible glyph instead of selection leading")
+    local hint = assert(bb.hints[1], "A below hint must clear the underline")
+    assert(hint.y > 69, "The below hint must start under the selection box")
+    assert(overlay:hit(hint.x, hint.y).key == "haven")
+end
+
+do
+    local overlay, document = fixture()
+    document.buffer:paintRect(52, 53, 2, 3, 0)
+    overlay:configure(true, "dotted", { haven = true })
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(bb.rectangles[2].y == 67, "Dotted marks clear descending glyphs")
+end
+
+do
+    local overlay, doc = fixture()
+    doc.buffer:paintRect(19, 20, 74, 21, 0) -- another line with long descenders
+    overlay:configure(true, "solid", { haven = "refuge" }, "above")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0 and #bb.rectangles == 2, "Paint the configured mark when the hint is crowded")
+    assert(overlay:hit(52, 55).key == "haven")
+
+    overlay:configure(true, nil, { haven = true }, "above")
+    bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0 and overlay:hit(52, 55) == nil, "Unavailable definitions are not tappable in hint-only mode")
+end
+
+do
+    local overlay, doc = fixture()
+    overlay:configure(true, "dotted", { haven = true }, "above")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.rectangles > 2 and #bb.hints == 0, "Dotted marks work without a definition")
+    assert(overlay:hit(52, 55).key == "haven")
+    overlay.view.view_mode = "scroll"
+    bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.rectangles == 1 and overlay:hit(52, 55) == nil, "Scroll mode should leave the page alone")
+    overlay.view.view_mode = "page"
+    doc.visible_pages = 2
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.rectangles == 1 and overlay:hit(52, 55) == nil, "Two-page mode should leave the page alone")
+end
+
+do
+    local overlay = fixture()
+    overlay:configure(true, nil, { haven = "a refuge" }, "above")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(bb.hints[1].w == 64, "Use the largest hint font that fits")
+end
+
+for _, side in ipairs({ "above", "below" }) do
+    local overlay = fixture()
+    overlay:configure(true, nil, { haven = "refuge" }, side, nil, 1,
+        { face = "smallinfont", size = 12, style = "plain" })
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    local hint = assert(bb.hints[1], "Plain hints should render on the chosen side")
+    assert(hint.face.name == "smallinfont" and hint.face.size == 12,
+        "Use the selected font and nominal font size when it fits")
+    assert(#bb.rectangles == 2, "Plain hints paint the gloss without a caret")
+    if side == "above" then
+        assert(hint.y + hint.h < 51)
+    else
+        assert(hint.y > 69)
+    end
+    assert(overlay:hit(hint.x, hint.y).key == "haven", "Plain hints remain tappable")
+
+    local obstructed = destination()
+    obstructed:paintRect(hint.x, hint.y, hint.w, hint.h, 80)
+    overlay:paintTo(obstructed, 3, 2)
+    assert(#obstructed.hints == 0 and overlay:hit(hint.x, hint.y) == nil,
+        "Plain hints also give way to page overlays")
+end
+
+do
+    local overlay = fixture()
+    overlay:configure(true, nil, { haven = "a refuge" }, "above", nil, 1,
+        { face = "smallinfofontbold", size = 20, style = "caret" })
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    local hint = assert(bb.hints[1], "A large preferred size should fall back to a font that fits")
+    assert(hint.face.name == "smallinfofontbold" and hint.face.size == 18,
+        "The smaller hint keeps the selected font")
+    assert(#bb.rectangles > 2, "The caret remains visible with another font and size")
+end
+
+do
+    local Blitbuffer = require("ffi/blitbuffer")
+    local overlay, doc = fixture()
+    local source = makeBuffer(150, 110)
+    source:paintRect(0, 0, 150, 110, 40)
+    source:paintRect(39, 41, 34, 12, 255)
+    doc.buffer = source
+    overlay:configure(true, nil, { haven = "refuge" }, "above")
+    local bb = makeBuffer(178, 146)
+    bb:paintRect(0, 0, 178, 146, 40)
+    bb:paintRect(46, 51, 34, 12, 255)
+    overlay:paintTo(bb, 3, 2)
+    local hint = assert(bb.hints[1], "A dark page must still render the hint")
+    assert(hint.color == Blitbuffer.COLOR_WHITE, "Dark-page hint ink must be light")
+end
+
+do
+    local overlay = fixture()
+    overlay:configure(true, nil, { haven = "a very long definition that will not fit" }, "above")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0, "A complete hint that does not fit must stay absent")
+    assert(overlay:hit(52, 55) == nil, "An absent hint must not leave a tap target")
+
+    overlay:configure(true, "solid", { haven = "a very long definition that will not fit" }, "above")
+    bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0 and #bb.rectangles == 2, "The configured word mark must remain without a hint")
+    assert(overlay:hit(52, 55).key == "haven", "A marked word stays actionable without a hint")
+end
+
+do
+    local overlay = fixture()
+    overlay:configure(true, "solid", { haven = "refuge" }, "above")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 1 and #bb.rectangles > 3, "Marks and inline hints can be enabled together")
+end
+
+do
+    local overlay, doc = fixture()
+    doc.hide_nonlinear_flows = true
+    doc._document = {
+        getPageXPointer = function(_, page, internal)
+            assert(internal, "Hidden flows need internal page numbering")
+            return page == 1 and start_word or next_page
+        end,
+    }
+    doc.getPageXPointer = function() error("The wrapper drops the internal page flag") end
+    overlay:configure(true, nil, { haven = "refuge" }, "above")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 1)
+end
+
+local autoRecord = {
+    tier = 1, freq = 3, communication = 1, awl = 1, style = 0, canonical = "haven",
+}
+local function autoLookup(surface)
+    if surface == "haven" then return autoRecord end
+end
+
+do
+    local overlay = fixture()
+    local calls = {}
+    local auto = {
+        lookup = autoLookup,
+        disabled = {},
+        hint = function(surface, canonical)
+            calls[#calls + 1] = { surface = surface, canonical = canonical }
+            return "refuge"
+        end,
+    }
+    overlay:configure(true, nil, {}, "above", auto)
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    local hint = assert(bb.hints[1], "An automatic hint must paint without manual eligibility")
+    local tip = bb.rectangles[#bb.rectangles]
+    assert(tip.x == 62 and tip.y == 49, "An automatic hint should point to its word")
+    assert(calls[1].surface == "haven" and calls[1].canonical == "haven")
+    assert(overlay:hit(hint.x, hint.y).key == "haven")
+    assert(overlay:hit(52, 55) == nil, "An automatic hint must not make the unmarked word tappable")
+
+    local obstructed = destination()
+    obstructed:paintRect(hint.x, hint.y, hint.w, hint.h, 80)
+    overlay:paintTo(obstructed, 3, 2)
+    assert(#obstructed.rectangles == 2, "A hidden gloss must leave no cue")
+end
+
+for _, width in ipairs({ 150, 220 }) do
+    local overlay, doc = fixture()
+    local word_starts, word_ends, boxes = {}, {}, {}
+    local text = ""
+    local function pointer(offset)
+        return "/body/p/text()." .. offset
+    end
+    for line = 1, 6 do
+        local start = pointer(#text)
+        word_starts[#word_starts + 1] = start
+        text = text .. "Haven"
+        word_ends[start] = pointer(#text)
+        boxes[start] = { x = 38, y = 36 + (line - 1) * 45, w = 36, h = 24 }
+        for _ = 1, 7 do
+            text = text .. " "
+            start = pointer(#text)
+            word_starts[#word_starts + 1] = start
+            text = text .. "a"
+            word_ends[start] = pointer(#text)
+        end
+        text = text .. " "
+    end
+    local next_word = {}
+    for index = 1, #word_starts - 1 do
+        next_word[word_starts[index]] = word_starts[index + 1]
+    end
+    doc.getPageXPointer = function(_, page) return page == 1 and word_starts[1] or pointer(#text) end
+    doc.getTextFromXPointer = function() return text end
+    doc.getNextVisibleWordEnd = function(_, start) return word_ends[start] end
+    doc.getNextVisibleWordStart = function(_, start) return next_word[start] end
+    doc.getScreenBoxesFromPositions = function(_, start) return { boxes[start] } end
+    doc.buffer = makeBuffer(width, 300)
+    local bb = makeBuffer(width, 300)
+    for _, box in pairs(boxes) do
+        doc.buffer:paintRect(box.x + 1, box.y + 5, box.w - 2, 12, 0)
+        bb:paintRect(box.x + 5, box.y + 13, box.w - 2, 12, 0)
+    end
+    overlay.view.visible_area = { w = width, h = 300 }
+    overlay:configure(true, nil, {}, "above", {
+        lookup = autoLookup,
+        hint = function() return "refuge" end,
+    })
+    overlay:paintTo(bb, 0, 0)
+    assert(#bb.hints == 6, "Local spacing should allow every eligible occurrence with room across the page")
+    assert(overlay:hit(bb.hints[6].x, bb.hints[6].y).pos0 == word_starts[41],
+        "The last hint stays tappable even when the other occurrences are present")
+end
+
+do
+    local overlay = fixture()
+    local auto = {
+        lookup = autoLookup,
+        density = 3, disabled = {},
+        hint = function() return "manual" end,
+    }
+    overlay:configure(true, nil, { haven = "manual" }, "above", auto)
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(bb.hints[1].text == "manual", "Manual eligibility must win over an automatic hint")
+end
+
+do
+    local overlay = fixture()
+    local auto = {
+        lookup = autoLookup,
+        density = 3, disabled = { haven = true },
+        hint = function() return "refuge" end,
+    }
+    overlay:configure(true, nil, {}, "above", auto)
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0 and overlay:hit(52, 55) == nil,
+        "Known/hidden automatic hints must be suppressed")
+end
+
+do
+    local overlay, doc = fixture()
+    -- Occupy the preferred side with page ink; an automatic hint may use the
+    -- free side, while a configured manual hint stays on the chosen side.
+    doc.buffer:paintRect(20, 20, 110, 15, 0)
+    local auto = {
+        lookup = autoLookup,
+        density = 3, disabled = {},
+        hint = function() return "refuge" end,
+    }
+    overlay:configure(true, nil, {}, "above", auto)
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    local hint = assert(bb.hints[1], "An automatic hint must use the free side")
+    assert(hint.y > 51, "The automatic hint should fall back below the word")
+end
+
+do
+    local overlay = fixture()
+    local auto = {
+        lookup = autoLookup,
+        density = 3, disabled = {},
+        hint = function() return "refuge" end,
+    }
+    overlay:configure(true, "solid", {}, "above", auto)
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 1)
+    assert(overlay:hit(52, 55) == nil, "The guide must not make the word tappable")
+end
+
+do
+    local overlay = fixture()
+    local auto = {
+        lookup = autoLookup,
+        density = 3, disabled = {},
+        hint = function() return nil end,
+    }
+    overlay:configure(true, nil, {}, "above", auto)
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 0 and overlay:hit(52, 55) == nil,
+        "A missing short definition must skip the automatic hint")
+end
+
+print("Overlay tests passed")
