@@ -268,6 +268,9 @@ function Library.showProfile(plugin, key, on_change)
         elseif remaining > 0 then
             hint_note = T(N_("%1 more lookup to reach your hint threshold.",
                 "%1 more lookups to reach your hint threshold.", remaining), remaining)
+            if plugin.autoHintFor and plugin:autoHintFor(key) then
+                hint_note = _("Automatic hint is on. ") .. hint_note
+            end
         elseif not plugin:hintFor(key) then
             hint_note = _("No short hint in the selected Word Wise dictionary.")
         end

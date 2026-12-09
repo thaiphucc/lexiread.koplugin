@@ -1,4 +1,5 @@
 local Words = require("lexiread/words")
+local HintQuality = require("lexiread/hint_quality")
 local util = require("util")
 
 local Definitions = {}
@@ -25,26 +26,31 @@ local MAX_HINT = 72
 local MIN_CLAUSE = 24
 
 local function validDefinition(text, word)
-    if not text or text == "" then return end
+    if not text or text == "" then return nil, "E_EMPTY_DEF" end
     text = Words.clean(text)
     local wanted = Words.key(word)
-    if text == "" or wanted == "" then return end
+    if text == "" or wanted == "" then return nil, "E_EMPTY_DEF" end
     -- A dictionary line that is only the headword plus punctuation, or that
     -- starts with the headword followed by a colon, is an entry heading, not
     -- a definition.
     local comparable = text:gsub("’", "'")
     if Words.key(comparable:sub(1, #wanted)) == wanted then
         local rest = comparable:sub(#wanted + 1)
-        if rest == "" or rest:match("^[%s%p]") then return end
+        if rest == "" or rest:match("^[%s%p]") then return nil, "E_HEADWORD_REPEAT" end
     end
-    if text:find("%.%.%.$") or text:find("…$") then return end
+    if text:find("%.%.%.$") or text:find("…$") then return nil, "E_ELLIPSIS" end
     return text
 end
 
 local function conciseHint(text, word)
-    text = validDefinition(text, word)
-    if not text then return end
-    if #text <= MAX_HINT then return text end
+    local code
+    text, code = validDefinition(text, word)
+    if not text then return nil, code end
+    if #text <= MAX_HINT then
+        local quality = HintQuality.code(word, text)
+        if quality then return nil, quality end
+        return text
+    end
     -- Long entries can yield a useful leading clause. Only accept a complete
     -- clause; never paint a truncated fragment or an automatic ellipsis.
     local best
@@ -55,7 +61,11 @@ local function conciseHint(text, word)
             break
         end
     end
-    return best
+    if best then
+        local quality = HintQuality.code(word, best)
+        if quality then return nil, quality end
+        return best
+    end
 end
 
 local function plain(text)
@@ -138,7 +148,6 @@ local function gloss(line, word)
     end
     text = text:gsub(';%s*".*$', "")
         :gsub(";%s*“.*$", "")
-        :gsub("[;:,]+$", "")
         :gsub("%s*%[[Ss][Yy][Nn]:.*$", "")
         :gsub("%s*%[[Aa][Nn][Tt]:.*$", "")
         :gsub("%s*%[1913 Webster%]", "")
@@ -151,7 +160,11 @@ local function gloss(line, word)
     if text:find("\\", 1, true) then return end
     if text:match("^[%p%s]+$") then return end
     if Words.key(text) == Words.key(word) then return end
+    -- Semicolons and colons terminate dictionary senses; a comma is kept so
+    -- the fragment check can reject a physically truncated clause.
+    text = text:gsub("[;:]+$", "")
     if POS[text:lower():gsub("%.", "")] then return end
+    if HintQuality.code(word, text) then return end
     return text
 end
 

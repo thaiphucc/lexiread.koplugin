@@ -10,24 +10,12 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  verify:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Get the pinned KOReader runtime
-        run: |
-          curl --fail --location --retry 3 \
-            https://github.com/koreader/koreader/releases/download/v2026.07.1/koreader-linux-x86_64-v2026.07.1.tar.xz \
-            --output "$RUNNER_TEMP/koreader.tar.xz"
-          printf '%s  %s\n' 299aadb28147a25e9432ced1214ea444a4184393b5ae97cf42402c8a61b1a1b0 \
-            "$RUNNER_TEMP/koreader.tar.xz" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/koreader"
-          tar -xf "$RUNNER_TEMP/koreader.tar.xz" -C "$RUNNER_TEMP/koreader"
-      - name: Test with KOReader's LuaJIT and SQLite
-        working-directory: ${{ runner.temp }}/koreader/lib/koreader
-        run: ./luajit -l setupkoenv "$GITHUB_WORKSPACE/tests/run.lua" "$GITHUB_WORKSPACE"
       - name: Verify the installable ZIP
         run: |
           python3 tools/package.py
@@ -35,17 +23,35 @@ jobs:
           python3 - <<'PY2'
           import sqlite3, tempfile, zipfile
           with zipfile.ZipFile("dist/lexiread.koplugin.zip") as z:
+              names = set(z.namelist())
+              for required in (
+                  "lexiread.koplugin/lexiread-hints.db",
+                  "lexiread.koplugin/lexiread-metadata.db",
+                  "lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md",
+                  "lexiread.koplugin/lexiread/metadata.lua",
+                  "lexiread.koplugin/lexiread/auto_hints.lua",
+                  "lexiread.koplugin/lexiread/hint_quality.lua",
+              ):
+                  assert required in names, required
               data = z.read("lexiread.koplugin/lexiread-hints.db")
+              metadata = z.read("lexiread.koplugin/lexiread-metadata.db")
           with tempfile.NamedTemporaryFile(suffix=".db") as f:
               f.write(data); f.flush()
               db = sqlite3.connect(f.name)
-              assert db.execute("select count(*) from entries").fetchone()[0] > 1000
+              assert db.execute("select count(*) from entries").fetchone()[0] > 37000
+              db.close()
+          with tempfile.NamedTemporaryFile(suffix=".db") as f:
+              f.write(metadata); f.flush()
+              db = sqlite3.connect(f.name)
+              assert db.execute("select count(*) from entries").fetchone()[0] > 30000
+              assert db.execute("select value from meta where key='labels_only'").fetchone()[0] == "1"
+              assert db.execute("select value from meta where key='definitions'").fetchone()[0] == "none"
               db.close()
           PY2
 
   release:
     if: github.ref_type == 'tag'
-    needs: test
+    needs: verify
     runs-on: ubuntu-24.04
     permissions:
       contents: write

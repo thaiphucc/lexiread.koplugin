@@ -38,12 +38,16 @@ end
 
 function Navigation.wordwise_enabled(state, id)
     if id == "show_wordwise" or id == "dictionary" or id == "resume"
-        or id == "definitions" or id == "marks" then return true end
+        or id == "definitions" or id == "marks" or id == "auto" then return true end
     if (state.overlay_enabled or 1) == 0 then return false end
     local dictionary = state.dictionary or ""
     if id == "show_hints" then return dictionary ~= "" end
     if id == "position" then return dictionary ~= "" and (state.overlay_hints or 1) ~= 0 end
     if id == "mark_style" then return (state.overlay_underline or 1) ~= 0 end
+    if id:match("^auto_") then
+        return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
+            and state.metadata_available ~= false
+    end
     return true
 end
 
@@ -55,6 +59,14 @@ function Navigation.wordwise_group_state(state, id)
     end
     if id == "marks" then
         return (state.overlay_underline or 1) == 0 and _("Off") or _("On")
+    end
+    if id == "auto" then
+        if (state.overlay_hints or 1) == 0 then return _("Definitions off") end
+        if (state.dictionary or "") == "" then return _("Choose a dictionary") end
+        if state.metadata_available == false then return _("Metadata missing") end
+        if (state.auto_hints or 1) == 0 then return _("Off") end
+        local caps = { 1, 3, 5 }
+        return T(_("%1 per page"), caps[state.auto_density or 2] or 3)
     end
     return ""
 end
@@ -74,13 +86,39 @@ local function wordwise_rows(state)
             mandatory = styles[state.mark_style or 1] or styles[1],
         },
     }
+    local automatic = {
+        {
+            id = "auto_show", text = _("Show automatic hints"), checked = state.auto_hints ~= 0,
+            help_text = _("Shows short glosses for words worth learning before you look them up. It never marks or schedules a word; tapping a hint counts as a lookup."),
+        },
+        {
+            id = "auto_density", text = _("Hints per page"),
+            mandatory = T(_("%1 per page"), ({ 1, 3, 5 })[state.auto_density or 2] or 3),
+            help_text = _("Few shows only the strongest academic candidates. Balanced also shows useful reading words. More adds rare words with no frequency label."),
+        },
+        {
+            id = "auto_technical", text = _("Technical terms"), checked = state.auto_technical == 1,
+            help_text = _("Include words whose senses are all labelled technical. Off by default."),
+        },
+        {
+            id = "auto_subject", text = _("Subject-specific terms"), checked = state.auto_subject == 1,
+            help_text = _("Include words whose senses are all labelled for a subject such as law, medicine, or biology. Off by default."),
+        },
+        {
+            id = "auto_awl", text = _("Prioritize Academic Word List"), checked = state.auto_awl ~= 0,
+            help_text = _("Promotes AWL words inside the selected density. It does not override the W1/S1 exclusion."),
+        },
+    }
     local rows = {
         { id = "show_wordwise", text = _("Show Word Wise"), checked = state.overlay_enabled ~= 0 },
         {
             id = "dictionary", text = _("Definition dictionary"),
             mandatory = state.dictionary ~= "" and state.dictionary or _("Choose"),
         },
-        { id = "threshold", text = _("Minimum lookups"), mandatory = tostring(state.threshold or 3) },
+        {
+            id = "threshold", text = _("Minimum lookups"), mandatory = tostring(state.threshold or 3),
+            help_text = _("Controls word marks and review cards. Automatic hints have their own density control."),
+        },
         {
             id = "definitions", text = _("Definitions on page"),
             mandatory = Navigation.wordwise_group_state(state, "definitions"), children = definitions,
@@ -88,6 +126,11 @@ local function wordwise_rows(state)
         {
             id = "marks", text = _("Word marks"),
             mandatory = Navigation.wordwise_group_state(state, "marks"), children = marks,
+        },
+        {
+            id = "auto", text = _("Automatic hints"),
+            mandatory = Navigation.wordwise_group_state(state, "auto"), children = automatic,
+            help_text = _("Choose which words get a short hint. Hints use the bundled learning glossary; your definition dictionary still supplies looked-up words."),
         },
         {
             id = "resume", text = _("Start helping again after a lookup"),

@@ -16,6 +16,7 @@ def package(destination: Path) -> Path:
     entries.append((f"{PLUGIN.name}/LICENSE", ROOT / "LICENSE"))
     # The bundled hint glossary is binary. It must be packaged byte-for-byte.
     entries.append((f"{PLUGIN.name}/lexiread-hints.db", PLUGIN / "lexiread-hints.db"))
+    entries.append((f"{PLUGIN.name}/lexiread-metadata.db", PLUGIN / "lexiread-metadata.db"))
     entries.append((f"{PLUGIN.name}/HINTS-LICENSE.md", PLUGIN / "HINTS-LICENSE.md"))
     entries.extend((p.relative_to(ROOT).as_posix(), p)
                    for p in sorted((PLUGIN / "lexiread/reference-licenses").glob("*")))

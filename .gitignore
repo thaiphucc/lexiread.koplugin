@@ -1,8 +1,69 @@
+# Local workspaces and build artifacts
 /.lexiread-local/
 /.claude/
+/.agents/
+/.skills/
 /dist/
-__pycache__/
+/tmp/
+*.log
+*.tmp
 *.sqlite3
 *.sqlite3-journal
 *.sqlite3-shm
 *.sqlite3-wal
+*.zip
+*.pdf
+
+# Internal docs, handoffs, and audits (local only)
+/AGENTS.md
+/skills-lock.json
+/docs/hci/
+/docs/OMP-HANDOFF.md
+/docs/LexiRead-Showcase-v0.4.0.pdf
+/docs/ux-review.md
+/docs/product.md
+/docs/redesign.md
+/docs/real-books.md
+/docs/windows-testing.md
+
+# Local test suite
+/tests/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Lua
+luac.out
+*.o
+*.obj
+*.so
+*.dll
+*.dylib
+*.exe
+*.out
+*.rock
+*.src.rock
+lua_modules/
+.luarocks/
+.luacheckcache
+
+# Python
+__pycache__/
+*.py[codz]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/

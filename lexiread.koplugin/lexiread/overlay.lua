@@ -9,7 +9,7 @@ local Overlay = {}
 Overlay.__index = Overlay
 
 local MAX_WORDS_SCANNED = 1400
-local MAX_MARKED_WORDS = 24
+local MAX_MARKED_WORDS = 64
 local MAX_HINT_BYTES = 160
 local MAX_LAYOUT_PIXELS = 240000
 local HINT_FONT_SIZES = { 16, 14, 12 }
@@ -26,11 +26,13 @@ function Overlay:resetLayout()
     self.rendered = nil
 end
 
-function Overlay:configure(enabled, style, eligible, hint_position)
+function Overlay:configure(enabled, style, eligible, hint_position, automatic)
     self.enabled = enabled
     self.style = style
     self.eligible = eligible
     self.hint_position = hint_position
+    self.auto = automatic
+    self.auto_disabled = automatic and automatic.disabled or {}
     self.failed = nil
     self:resetLayout()
     if enabled and hint_position then
@@ -100,8 +102,11 @@ function Overlay:scan(first, last, width, height)
             local text = wordText(document, start, finish, node)
             local key = Words.key(text)
             local value = self.eligible[key]
+            local auto = not value and self.hint_position and self.auto
+                and self.auto.lookup and self.auto.lookup(key)
+            if auto and self.auto_disabled[key] then auto = nil end
             local hint = self.hint_position and type(value) == "string" and Words.clean(value)
-            if value and (self.style or (hint and hint ~= "")) then
+            if (value or auto) and (self.style or (hint and hint ~= "") or auto) then
                 local boxes = {}
                 local original = document:getScreenBoxesFromPositions(start, finish, true)
                 for _, box in ipairs(original) do
@@ -116,6 +121,7 @@ function Overlay:scan(first, last, width, height)
                     marks[#marks + 1] = {
                         key = key, text = text, pos0 = start, pos1 = finish, boxes = boxes,
                         hint_text = whole and hint and #hint <= MAX_HINT_BYTES and hint or nil,
+                        auto = auto, order = #marks + 1,
                     }
                     if #marks == MAX_MARKED_WORDS then break end
                 end
@@ -201,11 +207,6 @@ function Overlay:placeHint(mark, source, limits, obstacles, budget)
     -- Sample the page behind the word so a dark-mode page can still carry a
     -- light hint and underline.
     local background = brightness(source, 0, anchor.y + math.floor(anchor.h / 2))
-    local above = self.hint_position == "above"
-    -- A below-word hint starts under the selection box, not under the glyph:
-    -- the box also holds the underline, which must not cut through the gloss.
-    local edge = above and inkEdge(source, anchor, background, budget) or anchor.y + anchor.h
-    if not edge then return end
     local pad = self.thickness
     local max_width = math.min(limits.width / 2, anchor.w + anchor.h * 6)
     local best
@@ -222,32 +223,71 @@ function Overlay:placeHint(mark, source, limits, obstacles, budget)
     local size, face = best.size, best.face
     local centered = math.floor(anchor.x + (anchor.w - size.w) / 2)
     local x = math.max(pad, math.min(centered, limits.width - size.w - pad))
-    local y = above and edge - size.h - 2 * pad or edge + 1 + 2 * pad
-    local direction = above and -1 or 1
-    -- Keep the gloss attached to its word even when moving it clear of
-    -- taller neighboring glyphs or another hint.
-    for shift = 0, math.floor(face.size / 3) do
-        local top = y + shift * direction
-        local rect = { x = x - pad, y = top - pad, w = size.w + 2 * pad, h = size.h + 2 * pad }
-        if rect.y < limits.top or rect.y + rect.h > limits.bottom then break end
-        if clearOf(rect, obstacles) then
-            local clear = blank(source, rect.x, rect.y, rect.w, rect.h, background, budget)
-            if clear == nil then return end
-            if clear then
-                obstacles[#obstacles + 1] = rect
-                return {
-                    rect = rect, face = face, background = background,
-                    pen_x = x - size.left, baseline = top + size.top,
-                    text = best.text,
-                }
+
+    local function attempt(above)
+        -- A below-word hint starts under the selection box, not under the
+        -- glyph: the box also holds the underline, which must not cut through
+        -- the gloss.
+        local edge = above and inkEdge(source, anchor, background, budget) or anchor.y + anchor.h
+        if not edge then return end
+        local y = above and edge - size.h - 2 * pad or edge + 1 + 2 * pad
+        local direction = above and -1 or 1
+        -- Keep the gloss attached to its word even when moving it clear of
+        -- taller neighboring glyphs or another hint.
+        for shift = 0, math.floor(face.size / 3) do
+            local top = y + shift * direction
+            local rect = { x = x - pad, y = top - pad, w = size.w + 2 * pad, h = size.h + 2 * pad }
+            if rect.y < limits.top or rect.y + rect.h > limits.bottom then break end
+            if clearOf(rect, obstacles) then
+                local clear = blank(source, rect.x, rect.y, rect.w, rect.h, background, budget)
+                if clear == nil then return end
+                if clear then
+                    obstacles[#obstacles + 1] = rect
+                    return {
+                        rect = rect, face = face, background = background,
+                        pen_x = x - size.left, baseline = top + size.top,
+                        text = best.text,
+                    }
+                end
             end
         end
     end
+
+    local saved_budget = budget and budget.left
+    local result = attempt(self.hint_position == "above")
+    if not result and mark.auto then
+        -- Automatic hints may use the other side of the word when the
+        -- reader's preferred side is occupied by the adjacent line.
+        if budget then budget.left = saved_budget end
+        result = attempt(self.hint_position ~= "above")
+    end
+    return result
 end
 
 local function lineBox(box, thickness)
     local line = math.min(box.h, thickness)
     return { x = box.x, y = box.y + box.h - line, w = box.w, h = line }
+end
+
+local function autoLess(a, b)
+    local left, right = a.auto, b.auto
+    if left.tier ~= right.tier then return left.tier < right.tier end
+    if left.freq ~= right.freq then return left.freq < right.freq end
+    if left.communication ~= right.communication then
+        return left.communication < right.communication
+    end
+    if left.awl ~= right.awl then return left.awl > right.awl end
+    if left.style ~= right.style then return left.style > right.style end
+    return (a.order or 0) < (b.order or 0)
+end
+
+local function autoAllowed(mark, selected)
+    for _, other in ipairs(selected) do
+        if math.abs((mark.order or 0) - (other.order or 0)) < 8 then return false end
+        local a, b = mark.boxes[1], other.boxes[1]
+        if a and b and math.abs(a.y - b.y) < 2 then return false end
+    end
+    return true
 end
 
 function Overlay:pageMarks(source, width, height, hint_bottom)
@@ -274,10 +314,14 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
         if not last or last == "" or document:compareXPointers(first, last) ~= 1 then return end
     end
     local marks = self:scan(first, last, width, hint_bottom)
+    local manual, automatic = {}, {}
+    for _, mark in ipairs(marks) do
+        if mark.auto then automatic[#automatic + 1] = mark else manual[#manual + 1] = mark end
+    end
     if self.hint_position and source and self.faces[1] then
         local obstacles = {}
         if self.style and self.style ~= "gray" then
-            for _, mark in ipairs(marks) do
+            for _, mark in ipairs(manual) do
                 for _, box in ipairs(mark.boxes) do
                     obstacles[#obstacles + 1] = lineBox(box, self.thickness)
                 end
@@ -285,10 +329,32 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
         end
         local limits = { width = width, top = document:getHeaderHeight(), bottom = hint_bottom }
         local budget = { left = MAX_LAYOUT_PIXELS }
-        for _, mark in ipairs(marks) do
+        for _, mark in ipairs(manual) do
             mark.hint = self:placeHint(mark, source, limits, obstacles, budget)
         end
+        table.sort(automatic, autoLess)
+        local selected, count = {}, 0
+        local cap = self.auto and self.auto.density or 0
+        for _, mark in ipairs(automatic) do
+            if count >= cap then break end
+            if autoAllowed(mark, selected) then
+                local hint = self.auto.hint(mark.key, mark.auto.canonical)
+                hint = hint and Words.clean(hint) or nil
+                if hint and hint ~= "" and #hint <= MAX_HINT_BYTES
+                    and not hint:find("%.%.%.$") and not hint:find("…$") then
+                    mark.hint_text = hint
+                    local placed = self:placeHint(mark, source, limits, obstacles, budget)
+                    if placed then
+                        mark.hint = placed
+                        selected[#selected + 1] = mark
+                        count = count + 1
+                    end
+                end
+            end
+        end
+        for _, mark in ipairs(selected) do manual[#manual + 1] = mark end
     end
+    marks = manual
     self.page = {
         number = number, pos = current_pos, width = width, height = height,
         hint_bottom = hint_bottom, marks = marks,
@@ -341,7 +407,7 @@ function Overlay:paint(buffer, x, y)
         if hint_box and not blank(buffer, hint_box.x, hint_box.y, hint_box.w, hint_box.h, hint.background) then
             hint_box = nil
         end
-        if self.style or hint_box then
+        if (not mark.auto and self.style) or hint_box then
             local anchor = mark.boxes[1]
             local background = hint and hint.background
             if not background and source and anchor then
@@ -352,7 +418,9 @@ function Overlay:paint(buffer, x, y)
             local ink = dark and Blitbuffer.COLOR_WHITE or self.color
             local boxes = {}
             for _, box in ipairs(mark.boxes) do
-                if self.style then self:paintMark(buffer, x, y, box, ink, dark) end
+                if self.style and not mark.auto then
+                    self:paintMark(buffer, x, y, box, ink, dark)
+                end
                 boxes[#boxes + 1] = offsetBox(box, x, y)
             end
             if hint_box then
@@ -360,7 +428,7 @@ function Overlay:paint(buffer, x, y)
                     hint.face, hint.text or mark.hint_text, true, false, ink)
             end
             rendered[#rendered + 1] = {
-                hint_box = hint_box,
+                hint_box = hint_box, auto = mark.auto and true or false,
                 word = { key = mark.key, text = mark.text, pos0 = mark.pos0, pos1 = mark.pos1, boxes = boxes },
             }
         end
@@ -370,8 +438,9 @@ end
 
 function Overlay:paintTo(buffer, x, y)
     self.rendered = nil
-    if not self.enabled or self.failed or (not self.style and not self.hint_position)
-        or not next(self.eligible) then return end
+    if not self.enabled or self.failed or (not self.style and not self.hint_position) then return end
+    local auto = self.auto and self.hint_position
+    if not next(self.eligible) and not auto then return end
     local ok, err = pcall(self.paint, self, buffer, x, y)
     if not ok then
         self.failed = true
@@ -391,8 +460,10 @@ function Overlay:hit(x, y)
         if item.hint_box and contains(item.hint_box, x, y) then return item.word end
     end
     for _, item in ipairs(self.rendered) do
-        for _, box in ipairs(item.word.boxes) do
-            if contains(box, x, y) then return item.word end
+        if not item.auto then
+            for _, box in ipairs(item.word.boxes) do
+                if contains(box, x, y) then return item.word end
+            end
         end
     end
 end

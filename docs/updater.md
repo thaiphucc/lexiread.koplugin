@@ -48,8 +48,8 @@ The updater treats SHA-256 as an integrity check, not an independent signature. 
 `lexiread/update/package.lua` then verifies the archive:
 
 - One root: `lexiread.koplugin`.
-- Required files: `main.lua`, `_meta.lua`, `LICENSE`, `HINTS-LICENSE.md`, `lexiread-hints.db`, `lexiread/hints.lua`, `lexiread/store.lua`, `lexiread/overlay.lua`, and `lexiread/library.lua`.
-- `.lua` files, the bundled `.db` glossary, and the plugin/glossary license notices are allowed. Other file types are rejected.
+- Required files: `main.lua`, `_meta.lua`, `LICENSE`, `HINTS-LICENSE.md`, `lexiread-hints.db`, `lexiread-metadata.db`, `lexiread/reference-licenses/METADATA-PROVENANCE.md`, `lexiread/hints.lua`, `lexiread/hint_quality.lua`, `lexiread/metadata.lua`, `lexiread/auto_hints.lua`, `lexiread/store.lua`, `lexiread/overlay.lua`, and `lexiread/library.lua`.
+- `.lua` files, the two bundled `.db` files (hint glossary and label index), and the plugin/glossary/provenance notices are allowed. Other file types are rejected.
 - Absolute paths, Windows-style paths, `..` segments, duplicate paths, empty paths, symlinks, and unexpected file types are rejected.
 - The `_meta.lua` version must match the release tag.
 

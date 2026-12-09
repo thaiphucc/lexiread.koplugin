@@ -12,6 +12,7 @@ local logger = require("logger")
 local _ = require("gettext")
 local N_ = _.ngettext
 
+local AutoHints = require("lexiread/auto_hints")
 local Compat = require("lexiread/compat")
 local Definitions = require("lexiread/definitions")
 local History = require("lexiread/history")
@@ -19,6 +20,7 @@ local Hints = require("lexiread/hints")
 local Hub = require("lexiread/hub")
 local Library = require("lexiread/library")
 local Lookup = require("lexiread/lookup")
+local Metadata = require("lexiread/metadata")
 local Navigation = require("lexiread/navigation")
 local Overlay = require("lexiread/overlay")
 local Schedule = require("lexiread/schedule")
@@ -368,6 +370,88 @@ function LexiRead:onReaderReady()
     end)
 end
 
+function LexiRead:metadataAvailable()
+    return Metadata.available(Metadata.path(self.plugin_root))
+end
+
+function LexiRead:autoHintSettings()
+    return {
+        mode = self:setting("auto_hint_density", 2),
+        technical = self:setting("auto_hint_technical", 0),
+        subject = self:setting("auto_hint_subject", 0),
+        awl = self:setting("auto_hint_awl", 1),
+    }
+end
+
+function LexiRead:buildAutoHints()
+    local source = self:hintDictionary()
+    if self:setting("auto_hints", 1) ~= 1
+        or self:setting("overlay_hints", 1) == 0
+        or not source then
+        self.auto_hints = nil
+        return
+    end
+    local path = Metadata.path(self.plugin_root)
+    if not Metadata.available(path) then
+        self.auto_hints = nil
+        return
+    end
+    local data = Metadata.load(path)
+    if not data then
+        self.auto_hints = nil
+        return
+    end
+    local settings = self:autoHintSettings()
+    local resolved = {}
+    local lookup = function(surface)
+        if type(surface) ~= "string" or surface == "" then return end
+        local cached = resolved[surface]
+        if cached ~= nil then return cached or nil end
+        local row, canonical = Metadata.lookup(path, surface)
+        local record
+        if row then
+            local policy = AutoHints.classify(row, settings)
+            if policy then
+                record = {
+                    key = surface, canonical = canonical or row.word,
+                    tier = policy.tier, freq = policy.freq,
+                    communication = policy.communication,
+                    awl = policy.awl, style = policy.style,
+                }
+            end
+        end
+        resolved[surface] = record or false
+        return record
+    end
+    local disabled = {}
+    for _, row in ipairs(self:database():query(
+        "SELECT key FROM words WHERE status <> 'tracked';")) do
+        disabled[row.key] = true
+    end
+    self.auto_hints = {
+        lookup = lookup,
+        density = AutoHints.cap(settings.mode),
+        disabled = disabled,
+        hint = function(surface, canonical)
+            local hint = self:hintFor(surface)
+            if not hint and canonical and canonical ~= surface then
+                hint = self:hintFor(canonical)
+            end
+            if not hint then
+                -- The selected dictionary may only have a definition after a
+                -- lookup. Automatic hints still use the bundled concise
+                -- glossary so an untracked word can be helped offline.
+                hint = Hints.lookup(surface)
+                if not hint and canonical and canonical ~= surface then
+                    hint = Hints.lookup(canonical)
+                end
+            end
+            return hint
+        end,
+    }
+    return self.auto_hints
+end
+
 function LexiRead:refreshOverlay(redraw)
     if not self.overlay then return end
     local store = self:database()
@@ -383,13 +467,32 @@ function LexiRead:refreshOverlay(redraw)
             eligible[key] = self:hintFor(key) or true
         end
     end
-    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil)
+    local automatic
+    if enabled and hint_position then automatic = self:buildAutoHints() end
+    if not automatic then self.auto_hints = nil end
+    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil, automatic)
     if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
+end
+
+function LexiRead:autoHintFor(key)
+    local auto = self.auto_hints
+    if not auto or auto.disabled[key] then return end
+    local record = auto.lookup(key)
+    if not record then return end
+    local hint = auto.hint(record.key, record.canonical)
+    if hint then return hint, record end
 end
 
 function LexiRead:updateMark(key, redraw)
     if not self.overlay or not self.overlay.enabled then return end
     local row = self:database():getWord(key)
+    if self.overlay.auto_disabled then
+        if row and row.status ~= "tracked" then
+            self.overlay.auto_disabled[key] = true
+        else
+            self.overlay.auto_disabled[key] = nil
+        end
+    end
     local marker
     if row and row.status == "tracked" and row.lookup_count >= self.threshold then
         marker = self:hintFor(key) or true
@@ -650,6 +753,12 @@ function LexiRead:menuState()
         threshold = self:setting("lookup_threshold", 3),
         mark_style = self:setting("overlay_style", 1),
         reopen_known = self:setting("reopen_known", 1),
+        auto_hints = self:setting("auto_hints", 1),
+        auto_density = self:setting("auto_hint_density", 2),
+        auto_technical = self:setting("auto_hint_technical", 0),
+        auto_subject = self:setting("auto_hint_subject", 0),
+        auto_awl = self:setting("auto_hint_awl", 1),
+        metadata_available = self:metadataAvailable(),
         history_imported = self:setting("history_imported", 0) == 1,
     }
 end
@@ -667,6 +776,12 @@ function LexiRead:wordwiseSettingsState()
         overlay_enabled = self:setting("overlay_enabled", 1),
         overlay_hints = self:setting("overlay_hints", 1),
         overlay_underline = self:setting("overlay_underline", 1),
+        auto_hints = self:setting("auto_hints", 1),
+        auto_density = self:setting("auto_hint_density", 2),
+        auto_technical = self:setting("auto_hint_technical", 0),
+        auto_subject = self:setting("auto_hint_subject", 0),
+        auto_awl = self:setting("auto_hint_awl", 1),
+        metadata_available = self:metadataAvailable(),
     }
 end
 
@@ -678,6 +793,19 @@ function LexiRead:thresholdMenu()
             keep_open = true,
             checked_func = function() return self:setting("lookup_threshold", 3) == threshold end,
             callback = function() self:changeSetting("lookup_threshold", threshold) end,
+        }
+    end
+    return rows
+end
+
+function LexiRead:autoDensityMenu()
+    local rows = {}
+    for index, label in ipairs({ _("Few"), _("Balanced"), _("More") }) do
+        rows[#rows + 1] = {
+            text = T(_("%1 (%2 per page)"), label, AutoHints.cap(index)),
+            keep_open = true,
+            checked_func = function() return self:setting("auto_hint_density", 2) == index end,
+            callback = function() self:changeSetting("auto_hint_density", index) end,
         }
     end
     return rows
@@ -780,10 +908,32 @@ function LexiRead:wordwiseMenu(rows)
                 end,
                 sub_item_table = self:styleMenu(),
             }
+        elseif row.id == "auto_show" then
+            item = self:toggleItem(row, "auto_hints", 1)
+        elseif row.id == "auto_density" then
+            item = {
+                text = row.text,
+                text_func = function()
+                    local density = self:setting("auto_hint_density", 2)
+                    return Navigation.menu_text({
+                        text = row.text,
+                        mandatory = T(_("%1 per page"), AutoHints.cap(density)),
+                    })
+                end,
+                sub_item_table = self:autoDensityMenu(),
+            }
+        elseif row.id == "auto_technical" then
+            item = self:toggleItem(row, "auto_hint_technical", 0)
+        elseif row.id == "auto_subject" then
+            item = self:toggleItem(row, "auto_hint_subject", 0)
+        elseif row.id == "auto_awl" then
+            item = self:toggleItem(row, "auto_hint_awl", 1)
         elseif row.id == "resume" then
             item = self:toggleItem(row, "reopen_known", 1)
         end
         if item then
+            item.id = id
+            item.help_text = row.help_text
             item.enabled_func = function()
                 return Navigation.wordwise_enabled(self:wordwiseSettingsState(), id)
             end
