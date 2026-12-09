@@ -54,8 +54,7 @@ local function async_network(widget, task, done)
     Trapper:wrap(function()
         local results = table.pack(Trapper:dismissableRunInSubprocess(task, widget))
         if not results[1] then
-            close_progress(widget)
-            done(false, nil, _("Update check cancelled."))
+            done(false)
             return
         end
         done(true, unpack(results, 2, results.n))
@@ -214,25 +213,27 @@ function UI.install(plugin, release)
     local backup = Install.unique_path(root, "backup", now)
     local widget = progress(T(_("Downloading update (%1)..."), Release.size_label(release.size)))
     async_network(widget, function()
-        return { Net.download(release.zip_url, zip_path, { user_agent = user_agent(plugin) }) }
+        return Net.download(release.zip_url, zip_path, { user_agent = user_agent(plugin) })
     end, function(completed, ok, err)
+        close_progress(widget)
         if not completed then
             os.remove(zip_path)
+            notify(plugin, _("Update download cancelled."))
             return
         end
         if not ok then
-            close_progress(widget)
             os.remove(zip_path)
             notify(plugin, T(_("Download failed. %1"), err or ""), 6)
             return
         end
         widget = progress(_("Verifying update..."))
         async_network(widget, function()
-            return { Net.request(release.checksum_url, { user_agent = user_agent(plugin) }) }
-        end, function(checksum_completed, code, _, checksum_body)
+            return Net.request(release.checksum_url, { user_agent = user_agent(plugin) })
+        end, function(checksum_completed, code, _headers, checksum_body)
             close_progress(widget)
             if not checksum_completed then
                 os.remove(zip_path)
+                notify(plugin, _("Update verification cancelled."))
                 return
             end
             if code ~= 200 then

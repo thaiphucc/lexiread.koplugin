@@ -364,7 +364,7 @@ function LexiRead:onReaderReady()
         ges = "tap",
         screen_zone = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 },
         overrides = { "tap_forward", "tap_backward", "readermenu_tap", "readermenu_ext_tap",
-            "readerconfigmenu_tap", "readerconfigmenu_ext_tap" },
+            "readerconfigmenu_tap", "readerconfigmenu_ext_tap", "tap_top_right_corner", "readerfooter_tap" },
         handler = function(gesture) return self:onInlineTap(gesture) end,
     }}
     self.ui:registerTouchZones(self.inline_zones)
@@ -477,7 +477,8 @@ function LexiRead:refreshOverlay(redraw)
     local automatic
     if enabled and hint_position then automatic = self:buildAutoHints() end
     if not automatic then self.auto_hints = nil end
-    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil, automatic)
+    local gap = Navigation.hint_spacing(store:getSetting("hint_spacing")).gap
+    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil, automatic, gap)
     if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
 end
 
@@ -753,6 +754,13 @@ function LexiRead:vocabularyCount()
     return self:run(function() return self:database():wordCount() end) or 0
 end
 
+function LexiRead:bookLineSpacing()
+    local font = self.ui and self.ui.font
+    if font and font.onSetLineSpace and font.configurable then
+        return font.configurable.line_spacing
+    end
+end
+
 function LexiRead:menuState()
     return {
         due = self:reviewDueCount(),
@@ -764,6 +772,8 @@ function LexiRead:menuState()
         overlay_hints = self:setting("overlay_hints", 1),
         overlay_underline = self:setting("overlay_underline", 1),
         hint_position = self:setting("hint_position", 1),
+        hint_spacing = self:setting("hint_spacing", Navigation.DEFAULT_HINT_SPACING),
+        book_line_spacing = self:bookLineSpacing(),
         threshold = self:setting("lookup_threshold", 3),
         mark_style = self:setting("overlay_style", 1),
         reopen_known = self:setting("reopen_known", 1),
@@ -789,6 +799,7 @@ function LexiRead:wordwiseSettingsState()
         dictionary = self:hintDictionary() or "",
         overlay_enabled = self:setting("overlay_enabled", 1),
         overlay_hints = self:setting("overlay_hints", 1),
+        book_line_spacing = self:bookLineSpacing(),
         overlay_underline = self:setting("overlay_underline", 1),
         auto_hints = self:setting("auto_hints", 1),
         auto_density = self:setting("auto_hint_density", 2),
@@ -851,6 +862,37 @@ function LexiRead:positionMenu()
     return rows
 end
 
+function LexiRead:hintSpacingMenu()
+    local rows = {}
+    for index, option in ipairs(Navigation.HINT_SPACING) do
+        rows[index] = {
+            text = option.label, radio = true, keep_open = true,
+            checked_func = function()
+                return Navigation.hint_spacing(self:setting("hint_spacing")) == option
+            end,
+            callback = function() self:changeSetting("hint_spacing", index) end,
+        }
+    end
+    return rows
+end
+
+function LexiRead:bookLineSpacingMenu()
+    local rows = {}
+    for index, spacing in ipairs({ 100, 125, 150, 175, 200 }) do
+        rows[index] = {
+            text = T(_("%1%"), spacing), radio = true, keep_open = true,
+            checked_func = function() return self:bookLineSpacing() == spacing end,
+            callback = function()
+                local current = self:bookLineSpacing()
+                if not current or current == spacing then return end
+                if self.overlay then self.overlay:resetLayout() end
+                self.ui.font:onSetLineSpace(spacing)
+            end,
+        }
+    end
+    return rows
+end
+
 function LexiRead:toggleItem(row, key, default)
     return {
         text = row.text,
@@ -898,6 +940,26 @@ function LexiRead:wordwiseMenu(rows)
                     })
                 end,
                 sub_item_table = self:positionMenu(),
+            }
+        elseif row.id == "hint_spacing" then
+            item = {
+                text = row.text,
+                text_func = function()
+                    local spacing = Navigation.hint_spacing(self:setting("hint_spacing"))
+                    return Navigation.menu_text({ text = row.text, mandatory = spacing.label })
+                end,
+                sub_item_table = self:hintSpacingMenu(),
+            }
+        elseif row.id == "book_line_spacing" then
+            item = {
+                text = row.text,
+                text_func = function()
+                    local spacing = self:bookLineSpacing()
+                    return Navigation.menu_text({
+                        text = row.text, mandatory = spacing and T(_("%1%"), spacing),
+                    })
+                end,
+                sub_item_table = self:bookLineSpacingMenu(),
             }
         elseif row.id == "threshold" then
             item = {

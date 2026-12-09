@@ -4,6 +4,16 @@ local N_ = _.ngettext
 
 local Navigation = {}
 local styles = { _("Underline"), _("Dotted underline"), _("Gray highlight") }
+Navigation.HINT_SPACING = {
+    { label = _("Compact"), gap = 1 },
+    { label = _("Comfortable"), gap = 3 },
+    { label = _("Wide"), gap = 6 },
+}
+Navigation.DEFAULT_HINT_SPACING = 2
+
+function Navigation.hint_spacing(index)
+    return Navigation.HINT_SPACING[index] or Navigation.HINT_SPACING[Navigation.DEFAULT_HINT_SPACING]
+end
 
 local status_labels = {
     tracked = _("Learning"),
@@ -37,12 +47,15 @@ function Navigation.wordwise_state(state)
 end
 
 function Navigation.wordwise_enabled(state, id)
+    if id == "book_line_spacing" then return state.book_line_spacing ~= nil end
     if id == "show_wordwise" or id == "dictionary" or id == "resume"
         or id == "definitions" or id == "marks" or id == "auto" then return true end
     if (state.overlay_enabled or 1) == 0 then return false end
     local dictionary = state.dictionary or ""
     if id == "show_hints" then return dictionary ~= "" end
-    if id == "position" then return dictionary ~= "" and (state.overlay_hints or 1) ~= 0 end
+    if id == "position" or id == "hint_spacing" then
+        return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
+    end
     if id == "mark_style" then return (state.overlay_underline or 1) ~= 0 end
     if id:match("^auto_") then
         return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
@@ -77,6 +90,17 @@ local function wordwise_rows(state)
         {
             id = "position", text = _("Definition position"),
             mandatory = state.hint_position == 2 and _("Below") or _("Above"),
+            help_text = _("Automatic hints can switch sides when the chosen side has no room. Hints for words you looked up stay on the chosen side."),
+        },
+        {
+            id = "hint_spacing", text = _("Hint spacing"),
+            mandatory = Navigation.hint_spacing(state.hint_spacing).label,
+            help_text = _("Set the gap between a hint and its word. Hints also need space from the neighboring line."),
+        },
+        {
+            id = "book_line_spacing", text = _("Line spacing for this book"),
+            mandatory = state.book_line_spacing and T(_("%1%"), state.book_line_spacing),
+            help_text = _("Make room for hints by spreading out the text in this book. This is the same setting as KOReader’s Line Spacing."),
         },
     }
     local marks = {

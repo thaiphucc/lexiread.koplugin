@@ -3,10 +3,9 @@
 Automatic hints are a second way for a word to receive a short gloss on the
 reading page. They do not wait for the lookup threshold.
 
-The lookup threshold still controls word marks and review-card creation. An
-automatic hint is hint-only: it adds no underline, no vocabulary row, and no
-lookup event. Tapping the hint counts as one deliberate lookup and opens the
-normal dictionary flow.
+The lookup threshold still controls word marks and review-card creation. A
+small caret points from an automatic hint to its word. Tapping the hint records
+one lookup and opens the dictionary.
 
 ## User model
 
@@ -125,7 +124,15 @@ It never shortens the text. If no side has room, no automatic hint is shown.
 
 - Automatic hints are drawn in the same E Ink-compatible text style as manual
   hints and use the page background for contrast.
-- They paint no underline, highlight, border, icon, or background panel.
+- A caret points from the visible gloss to the word. It faces down for a
+  hint above the word and up for a hint below it.
+- **Word Wise → Definitions on page → Hint spacing** adjusts the gap between
+  the caret and the word. The default is **Comfortable**. LexiRead also checks
+  for clear space between the hint and the neighboring line. If both gaps
+  cannot fit, the hint is skipped on that occurrence.
+- **Word Wise → Definitions on page → Line spacing for this book** opens up
+  the whole book for more hints. It changes KOReader's native per-book setting,
+  also available in the reader's bottom menu. Changing it reflows the book.
 - The hint's hit area opens the same inline lookup path as a tapped manual
   hint. The display itself does not create a lookup.
 - A word with a normal threshold hint uses the manual hint path. The automatic
@@ -169,7 +176,7 @@ The ZenOS tap-suppression probe passes again after the change.
 The development test suite and native probes cover:
 
 - an automatic hint paints for an untracked word;
-- it paints no word mark;
+- it paints a caret pointing toward the gloss's word;
 - it creates no vocabulary record before tapping;
 - tapping records exactly one lookup;
 - the stock, ZenOS and SimpleUI profiles all pass the same native probe;

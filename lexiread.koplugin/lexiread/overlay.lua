@@ -13,6 +13,7 @@ local MAX_MARKED_WORDS = 64
 local MAX_HINT_BYTES = 160
 local MAX_LAYOUT_PIXELS = 240000
 local HINT_FONT_SIZES = { 16, 14, 12 }
+local NEIGHBOR_GAP = 5
 
 function Overlay.new(document, color, thickness, on_error)
     return setmetatable({
@@ -26,11 +27,12 @@ function Overlay:resetLayout()
     self.rendered = nil
 end
 
-function Overlay:configure(enabled, style, eligible, hint_position, automatic)
+function Overlay:configure(enabled, style, eligible, hint_position, automatic, hint_gap)
     self.enabled = enabled
     self.style = style
     self.eligible = eligible
     self.hint_position = hint_position
+    self.hint_gap = (hint_gap or 1) * self.thickness
     self.auto = automatic
     self.auto_disabled = automatic and automatic.disabled or {}
     self.failed = nil
@@ -182,13 +184,6 @@ local function measureHint(face, text)
     return { left = left, top = top, w = right - left, h = top + bottom }
 end
 
-local function fitHint(face, text, max_width)
-    -- A hint is a complete gloss or it is absent. Never paint a shortened
-    -- fragment: it can change the meaning and is worse than no hint.
-    local size = measureHint(face, text)
-    if size and size.w > 0 and size.w <= max_width then return text, size end
-end
-
 local function overlaps(a, b)
     return a.x < b.x + b.w and b.x < a.x + a.w
         and a.y < b.y + b.h and b.y < a.y + a.h
@@ -208,46 +203,53 @@ function Overlay:placeHint(mark, source, limits, obstacles, budget)
     -- light hint and underline.
     local background = brightness(source, 0, anchor.y + math.floor(anchor.h / 2))
     local pad = self.thickness
+    local neighbor_gap = NEIGHBOR_GAP * pad
     local max_width = math.min(limits.width / 2, anchor.w + anchor.h * 6)
-    local best
-    for _, face in ipairs(self.faces) do
-        if face.size <= anchor.h * 0.75 then
-            local text, size = fitHint(face, mark.hint_text, max_width)
-            if text and size and size.h > 0 then
-                best = { text = text, size = size, face = face }
-                break
-            end
-        end
-    end
-    if not best then return end
-    local size, face = best.size, best.face
-    local centered = math.floor(anchor.x + (anchor.w - size.w) / 2)
-    local x = math.max(pad, math.min(centered, limits.width - size.w - pad))
-
+    local measurements = {}
     local function attempt(above)
-        -- A below-word hint starts under the selection box, not under the
-        -- glyph: the box also holds the underline, which must not cut through
-        -- the gloss.
-        local edge = above and inkEdge(source, anchor, background, budget) or anchor.y + anchor.h
+        -- The selection box below the word includes any lookup underline.
+        local edge = anchor.y + anchor.h
+        if above then edge = inkEdge(source, anchor, background, budget) end
         if not edge then return end
-        local y = above and edge - size.h - 2 * pad or edge + 1 + 2 * pad
-        local direction = above and -1 or 1
-        -- Keep the gloss attached to its word even when moving it clear of
-        -- taller neighboring glyphs or another hint.
-        for shift = 0, math.floor(face.size / 3) do
-            local top = y + shift * direction
-            local rect = { x = x - pad, y = top - pad, w = size.w + 2 * pad, h = size.h + 2 * pad }
-            if rect.y < limits.top or rect.y + rect.h > limits.bottom then break end
-            if clearOf(rect, obstacles) then
-                local clear = blank(source, rect.x, rect.y, rect.w, rect.h, background, budget)
-                if clear == nil then return end
-                if clear then
-                    obstacles[#obstacles + 1] = rect
-                    return {
-                        rect = rect, face = face, background = background,
-                        pen_x = x - size.left, baseline = top + size.top,
-                        text = best.text,
-                    }
+        for index, face in ipairs(self.faces) do
+            if face.size <= anchor.h * 0.75 then
+                if measurements[index] == nil then
+                    local size = measureHint(face, mark.hint_text)
+                    -- Try a smaller face for a complete gloss before dropping it.
+                    measurements[index] = size and size.w > 0 and size.w <= max_width and size or false
+                end
+                local size = measurements[index]
+                if size and size.h > 0 then
+                    local depth = math.max(0, math.min(3 * pad, math.floor((size.w - pad) / 2)))
+                    local centered = math.floor(anchor.x + (anchor.w - size.w) / 2)
+                    local x = math.max(pad, math.min(centered, limits.width - size.w - pad))
+                    local height = size.h + 3 * pad + depth
+                    local start = above and edge - self.hint_gap - height or edge + self.hint_gap
+                    for shift = 0, math.floor(face.size / 3) do
+                        local top = start + (above and -shift or shift)
+                        local rect = { x = x - pad, y = top, w = size.w + 2 * pad, h = height }
+                        -- A complete gloss also needs breathing room on the
+                        -- side facing the neighboring line.
+                        local clear_top = top - (above and neighbor_gap or self.hint_gap)
+                        local clear_height = height + neighbor_gap + self.hint_gap
+                        if clear_top < limits.top or clear_top + clear_height > limits.bottom then break end
+                        if clearOf({ x = rect.x, y = clear_top, w = rect.w, h = clear_height }, obstacles) then
+                            local clear = blank(source, rect.x, clear_top, rect.w, clear_height, background, budget)
+                            if clear == nil then return end
+                            if clear then
+                                obstacles[#obstacles + 1] = rect
+                                local text_top = top + (above and pad or depth + 2 * pad)
+                                local word_center = math.floor(anchor.x + (anchor.w - pad) / 2)
+                                local caret_center = math.max(x + depth, math.min(word_center, x + size.w - depth - pad))
+                                return {
+                                    rect = rect, face = face, background = background,
+                                    pen_x = x - size.left, baseline = text_top + size.top,
+                                    guide_y = above and text_top + size.h + pad or top + depth,
+                                    guide_center = caret_center, guide_depth = depth, above = above,
+                                }
+                            end
+                        end
+                    end
                 end
             end
         end
@@ -295,9 +297,11 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
     if self.view.view_mode ~= "page" or document:getVisiblePageCount() ~= 1 then return end
     local number = document:getCurrentPage(true)
     local current_pos = document:getCurrentPos()
+    local line_spacing = document.configurable and document.configurable.line_spacing
     local cached = self.page
     if cached and cached.number == number and cached.pos == current_pos
-        and cached.width == width and cached.height == height and cached.hint_bottom == hint_bottom then
+        and cached.width == width and cached.height == height and cached.hint_bottom == hint_bottom
+        and cached.line_spacing == line_spacing then
         return cached.marks
     end
     -- The Lua wrapper cannot forward CRE's internal-page flag. Only books with
@@ -357,7 +361,7 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
     marks = manual
     self.page = {
         number = number, pos = current_pos, width = width, height = height,
-        hint_bottom = hint_bottom, marks = marks,
+        hint_bottom = hint_bottom, line_spacing = line_spacing, marks = marks,
     }
     return marks
 end
@@ -383,6 +387,27 @@ end
 
 local function offsetBox(box, x, y)
     return { x = x + box.x, y = y + box.y, w = box.w, h = box.h }
+end
+
+local function paintHintGuide(buffer, x, y, hint, pad, ink)
+    local left = x + hint.rect.x + pad
+    local right = x + hint.rect.x + hint.rect.w - pad
+    local center = x + hint.guide_center
+    local rail = y + hint.guide_y
+    local depth = hint.guide_depth
+    local direction = hint.above and 1 or -1
+    if center - depth > left then
+        buffer:paintRect(left, rail, center - depth - left, pad, ink)
+    end
+    if center + depth + pad < right then
+        buffer:paintRect(center + depth + pad, rail, right - center - depth - pad, pad, ink)
+    end
+    for distance = depth, 1, -pad do
+        local row = rail + direction * (depth - distance)
+        buffer:paintRect(center - distance, row, pad, pad, ink)
+        buffer:paintRect(center + distance, row, pad, pad, ink)
+    end
+    buffer:paintRect(center, rail + direction * depth, pad, pad, ink)
 end
 
 function Overlay:paint(buffer, x, y)
@@ -425,7 +450,8 @@ function Overlay:paint(buffer, x, y)
             end
             if hint_box then
                 RenderText:renderUtf8Text(buffer, x + hint.pen_x, y + hint.baseline,
-                    hint.face, hint.text or mark.hint_text, true, false, ink)
+                    hint.face, mark.hint_text, true, false, ink)
+                paintHintGuide(buffer, x, y, hint, self.thickness, ink)
             end
             rendered[#rendered + 1] = {
                 hint_box = hint_box, auto = mark.auto and true or false,

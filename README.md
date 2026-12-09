@@ -5,7 +5,7 @@ close to the page, remembers where you met each word, and schedules offline
 reviews when you want them. Your vocabulary and reading history stay on your
 device.
 
-Release **v0.6.1** for KOReader 2026.07.1.
+Release **v0.6.2** for KOReader 2026.07.1.
 
 <p align="center">
   <img src="docs/showcase/word-wise.png" alt="Word Wise hint for melancholy in Alice's Adventures in Wonderland" width="420">
@@ -14,12 +14,15 @@ Release **v0.6.1** for KOReader 2026.07.1.
 ## Read first
 
 - **Word Wise hints.** After a word reaches your lookup threshold, LexiRead
-  shows a short gloss above or below it. Choose the position, underline style,
-  and definition source.
+  shows a short gloss above or below it. Choose the position, hint spacing,
+  underline style, and definition source.
+- **Room between lines.** Use **Word Wise → Definitions on page → Line
+  spacing for this book** to make space for hints. This is KOReader's native
+  line spacing setting for the open book.
 - **Automatic hints.** LexiRead can help with useful words before you have
   looked them up. W/S frequency, Longman Communication 9000, academic-word and
-  domain labels decide which words are worth showing. A hint adds no underline
-  or vocabulary record until you tap it.
+  domain labels decide which words are worth showing. A small caret points
+  from a visible hint to its word. Tapping the gloss records a lookup.
 - **A real dictionary behind every word.** Hold a word for the full entry from
   your installed dictionaries. The popup keeps LexiRead actions for marking a
   word known or opening its profile.
@@ -103,6 +106,9 @@ that KOReader can open.
 Open **Tools → LexiRead → About and updates → Check for updates** to see the
 latest stable release, its notes, and its size. LexiRead downloads only when
 you choose **Download and install**.
+
+If you are upgrading from v0.6.0 or v0.6.1, use the manual installation above
+to get v0.6.2. Those releases can get stuck while downloading an update.
 
 The package is checked against its published SHA-256 checksum and inspected
 before installation. LexiRead stages the update, backs up the current plugin
