@@ -47,19 +47,28 @@ jobs:
               names = set(z.namelist())
               for path in required:
                   assert path in names, path
-              data = z.read("lexiread.koplugin/lexiread-hints.db")
-              metadata = z.read("lexiread.koplugin/lexiread-metadata.db")
+              hints = z.read("lexiread.koplugin/lexiread-hints.db")
+              labels = z.read("lexiread.koplugin/lexiread-word-labels.db")
+              assert hints == Path("lexiread.koplugin/lexiread-hints.db").read_bytes()
+              assert labels == Path("lexiread.koplugin/lexiread-word-labels.db").read_bytes()
           with tempfile.NamedTemporaryFile(suffix=".db") as f:
-              f.write(data); f.flush()
+              f.write(hints); f.flush()
               db = sqlite3.connect(f.name)
-              assert db.execute("select count(*) from entries").fetchone()[0] > 37000
+              assert db.execute("select count(*) from entries").fetchone()[0] == 54665
+              assert db.execute("select count(*) from entry_exact").fetchone()[0] == 54665
+              assert db.execute("select count(*) from entry_provenance").fetchone()[0] == 54665
+              assert db.execute("select count(*) from entry_provenance where provenance='official' and decision='add'").fetchone()[0] == 17316
+              assert db.execute("select count(*) from entry_provenance where decision='review'").fetchone()[0] == 0
               db.close()
           with tempfile.NamedTemporaryFile(suffix=".db") as f:
-              f.write(metadata); f.flush()
+              f.write(labels); f.flush()
               db = sqlite3.connect(f.name)
-              assert db.execute("select count(*) from entries").fetchone()[0] > 30000
-              assert db.execute("select value from meta where key='labels_only'").fetchone()[0] == "1"
-              assert db.execute("select value from meta where key='definitions'").fetchone()[0] == "none"
+              assert db.execute("select count(*) from entries").fetchone()[0] > 50000
+              assert db.execute("select count(*) from forms").fetchone()[0] > 80000
+              assert db.execute("select value from meta where key='schema'").fetchone()[0] == "1"
+              assert db.execute("select value from meta where key='advanced_cutoff'").fetchone()[0] == "345"
+              assert db.execute("pragma integrity_check").fetchone()[0] == "ok"
+              assert not db.execute("pragma foreign_key_check").fetchall()
               db.close()
           PY2
 

@@ -11,10 +11,19 @@ Navigation.HINT_SPACING = {
 }
 Navigation.DEFAULT_HINT_SPACING = 2
 Navigation.OPTIONS = {
-    auto_hint_density = {
-        { label = _("Rare academic words") },
-        { label = _("Balanced") },
-        { label = _("Broader support") },
+    auto_hint_min_band = {
+        { label = _("A1 and harder"), value = 1 },
+        { label = _("A2 and harder"), value = 2 },
+        { label = _("B1 and harder"), value = 3 },
+        { label = _("B2 and harder"), value = 4 },
+        { label = _("Advanced"), value = 5 },
+        { label = _("Most difficult"), value = 6 },
+        default = 5,
+    },
+    auto_line_density = {
+        { label = _("1 hint per line"), value = 1 },
+        { label = _("2 hints per line"), value = 2 },
+        { label = _("3 hints per line"), value = 3 },
         default = 2,
     },
     review_new_per_day = {
@@ -152,14 +161,13 @@ function Navigation.wordwise_enabled(state, id)
     if (state.overlay_enabled or 1) == 0 then return false end
     local dictionary = state.dictionary or ""
     if id == "show_hints" then return dictionary ~= "" end
-    if id == "position" or id == "hint_spacing" or id == "hint_appearance" or Navigation.OPTIONS[id] then
-        if id == "auto_hint_density" and state.metadata_available == false then return false end
+    if id == "position" or id == "hint_spacing" or id == "hint_appearance" then
         return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
     end
     if id == "mark_style" then return (state.overlay_underline or 1) ~= 0 end
     if id:match("^auto_") then
         return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
-            and state.metadata_available ~= false
+            and state.word_labels_available ~= false
     end
     return true
 end
@@ -176,9 +184,9 @@ function Navigation.wordwise_group_state(state, id)
     if id == "auto" then
         if (state.overlay_hints or 1) == 0 then return _("Definitions off") end
         if (state.dictionary or "") == "" then return _("Choose a dictionary") end
-        if state.metadata_available == false then return _("Metadata missing") end
+        if state.word_labels_available == false then return _("Word labels unavailable") end
         if (state.auto_hints or 1) == 0 then return _("Off") end
-        return Navigation.option("auto_hint_density", state.auto_density).label
+        return Navigation.option("auto_hint_min_band", state.auto_hint_min_band).label
     end
     return ""
 end
@@ -230,21 +238,19 @@ local function wordwise_rows(state)
             help_text = _("Shows short glosses for words worth learning before you look them up. It never marks or schedules a word; tapping a hint counts as a lookup."),
         },
         {
-            id = "auto_hint_density", text = _("Word difficulty"),
-            mandatory = Navigation.option("auto_hint_density", state.auto_density).label,
-            help_text = _("Choose the range of words that qualify for automatic hints using Longman frequency and communication labels."),
+            id = "auto_hint_min_band", text = _("Word difficulty"),
+            mandatory = Navigation.option("auto_hint_min_band", state.auto_hint_min_band).label,
+            help_text = _("Choose the easiest words eligible for automatic hints. Vocabulary profiles and word frequency are separate sources. Rare is not a CEFR label. A hint is shown only if a short definition fits."),
         },
         {
-            id = "auto_technical", text = _("Technical terms"), checked = state.auto_technical == 1,
-            help_text = _("Include words whose senses are all labelled technical. Off by default."),
+            id = "auto_hint_include_specialist", text = _("Specialist topics"),
+            checked = (state.auto_hint_include_specialist or 1) == 1,
+            help_text = _("Allow words labelled as specialist topics if they meet your difficulty setting."),
         },
         {
-            id = "auto_subject", text = _("Subject-specific terms"), checked = state.auto_subject == 1,
-            help_text = _("Include words whose senses are all labelled for a subject such as law, medicine, or biology. Off by default."),
-        },
-        {
-            id = "auto_awl", text = _("Prioritize Academic Word List"), checked = state.auto_awl ~= 0,
-            help_text = _("Gives academic words priority within your difficulty setting."),
+            id = "auto_line_density", text = _("Hints per line"),
+            mandatory = Navigation.option("auto_line_density", state.auto_line_density).label,
+            help_text = _("Choose how many automatic hints may appear on one line when there is room. Two hints per line is the default."),
         },
     }
     local rows = {

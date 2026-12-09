@@ -1,45 +1,18 @@
 local AutoHints = {}
 
--- Every field stays independent. This is a rule set, not a weighted
--- "difficulty" score: W/S frequency decides exclusion, Communication 9000 is
--- a separate reading band, AWL only promotes a candidate inside the chosen
--- mode, and technical/subject labels are opt-in domain flags.
+-- Difficulty is one band from the labels DB. Specialist is an independent
+-- topic flag and can only filter candidates; it never changes the band.
 function AutoHints.classify(row, settings)
+    if not row then return false end
     settings = settings or {}
-    if not row then return end
-    if row.proper == 1 then return end
-    if row.w_level == 1 or row.w_level == 2 or row.s_level == 1 or row.s_level == 2 then return end
-    if (row.communication or 0) >= 3 then return end
-    if row.domain_all == 1 then
-        if row.technical == 1 and settings.technical ~= 1 then return end
-        if row.subject == 1 and settings.subject ~= 1 then return end
+    local band = tonumber(row.band)
+    if not band then return false end
+    local minimum = tonumber(settings.min_band) or 5
+    if band < minimum then return false end
+    if tonumber(row.specialist) == 1 and (tonumber(settings.include_specialist) or 1) ~= 1 then
+        return false
     end
-
-    local awl = row.awl == 1 and (settings.awl == nil or settings.awl == 1)
-    local w, s = row.w_level, row.s_level
-    local communication = row.communication or 0
-    local length = row.length or #(row.word or "")
-    local tier
-    if (w == 3 or s == 3) and communication <= 2 then
-        tier = 2
-        if awl then tier = 1 end
-    elseif not w and not s and length >= 7 then
-        -- A Communication band establishes reading frequency in the absence
-        -- of W/S. Supplemental labels alone do not make a word eligible.
-        if communication == 1 then tier = 2 end
-        if communication == 2 then tier = 3 end
-    end
-    if not tier then return end
-    local mode = settings.mode or 2
-    if tier > mode then return end
-    return {
-        tier = tier,
-        -- Lower frequency value and lower Communication band are rarer.
-        freq = math.min(w or 4, s or 4),
-        communication = communication,
-        awl = awl and 1 or 0,
-        style = row.style or 0,
-    }
+    return true
 end
 
 return AutoHints

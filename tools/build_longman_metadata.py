@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Build the label-only Longman metadata index used by automatic hints.
+"""Build a private, label-only Longman editorial index.
 
-The input MDX is read in place. No definition, example, audio, image, or entry
-text is written. Only frequency/level/register/subject labels, part of speech,
-and source keys are retained.
+This legacy utility no longer feeds automatic hints. LexiRead runtime labels
+come from lexiread-word-labels.db, built by tools/build_word_labels.py.
+Keep the source MDX and this output outside Git. No definition, example,
+audio, image, or entry text is written.
 
 Usage:
     python tools/build_longman_metadata.py \
-        --source C:/Users/thaih/Downloads/LDOCE6.mdx \
-        --output lexiread.koplugin/lexiread-metadata.db
+        --source C:/path/to/LDOCE6.mdx \
+        --output .lexiread-local/longman-metadata.db
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from bs4 import BeautifulSoup
 from mdict_utils.base.readmdict import MDX
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "lexiread.koplugin" / "lexiread-metadata.db"
+DEFAULT_OUTPUT = ROOT / ".lexiread-local" / "longman-metadata.db"
 EXTRACTOR_VERSION = 1
 SOURCE_NAME = "LDOCE6"
 

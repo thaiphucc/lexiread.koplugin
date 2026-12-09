@@ -517,3 +517,182 @@ do
 end
 
 print("Overlay tests passed")
+
+-- New policy: rank by band/specialist/order before the geometry cap, scan
+-- beyond 64 manually marked words, and allow two automatic hints per line.
+local function denseFixture(count)
+    local overlay, doc = fixture()
+    local boxes, starts, ends = {}, {}, {}
+    local text = ""
+    local spacing = 72
+    local page_width = 190
+    local page_height = 40 + count * spacing + 160
+    for index = 1, count do
+        local start = "/body/p/text()." .. #text
+        starts[index] = start
+        text = text .. "w" .. index .. " "
+        ends[start] = "/body/p/text()." .. (#text - 1)
+        boxes[start] = { x = 30, y = 40 + (index - 1) * spacing, w = 36, h = 24 }
+    end
+    local next_word = {}
+    for index = 1, #starts - 1 do next_word[starts[index]] = starts[index + 1] end
+    doc.getPageXPointer = function(_, page) return page == 1 and starts[1] or "/body/p/text()." .. #text end
+    doc.getTextFromXPointer = function() return text end
+    doc.getNextVisibleWordEnd = function(_, start) return ends[start] end
+    doc.getNextVisibleWordStart = function(_, start) return next_word[start] end
+    doc.getScreenBoxesFromPositions = function(_, start) return { boxes[start] } end
+    doc.buffer = makeBuffer(page_width, page_height)
+    local bb = makeBuffer(page_width, page_height)
+    for _, box in pairs(boxes) do
+        doc.buffer:paintRect(box.x + 1, box.y + 5, box.w - 2, 12, 0)
+        bb:paintRect(box.x + 1, box.y + 5, box.w - 2, 12, 0)
+    end
+    overlay.view.visible_area = { w = page_width, h = page_height }
+    overlay.view.dimen = { w = page_width + 16, h = page_height + 16 }
+    return overlay, doc, bb, starts
+end
+
+do
+    local overlay, _, bb = denseFixture(70)
+    local records = {}
+    for index = 1, 70 do
+        records["w" .. index] = {
+            canonical = "w" .. index,
+            band = index == 70 and 6 or 4,
+            specialist = index == 70 and 1 or 0,
+        }
+    end
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return records[key] end,
+        disabled = {},
+        line_density = 2,
+        hint = function(surface) return "hint " .. surface end,
+    })
+    local manual, automatic = overlay:scan(
+        overlay.document:getPageXPointer(1),
+        overlay.document:getPageXPointer(2), 190, 40 + 70 * 72 + 160)
+    assert(#manual == 0, "Dense fixture should exercise automatic candidates")
+    assert(#automatic == 70, "Every automatic candidate must be scanned before ranking")
+    assert(automatic[70].key == "w70", "The last candidate must survive the scan")
+    table.sort(automatic, function(a, b)
+        if a.auto.band ~= b.auto.band then return a.auto.band > b.auto.band end
+        if a.auto.specialist ~= b.auto.specialist then return a.auto.specialist > b.auto.specialist end
+        return a.order < b.order
+    end)
+    assert(automatic[1].key == "w70", "Band/specialist ranking must put w70 first")
+end
+
+do
+    local overlay, doc = fixture()
+    local starts, ends, boxes = {}, {}, {}
+    local text = ""
+    local function pointer(offset) return "/body/p/text()." .. offset end
+    for line = 1, 2 do
+        for index = 1, 9 do
+            local start = pointer(#text)
+            starts[#starts + 1] = start
+            if index == 1 or index == 9 then
+                text = text .. "Haven"
+                ends[start] = pointer(#text)
+                boxes[start] = {
+                    x = index == 1 and 38 or 200,
+                    y = 36 + (line - 1) * 45,
+                    w = 36, h = 24,
+                }
+            else
+                text = text .. "a"
+                ends[start] = pointer(#text)
+            end
+            if index < 9 then text = text .. " " end
+        end
+        text = text .. " "
+    end
+    local next_word = {}
+    for index = 1, #starts - 1 do next_word[starts[index]] = starts[index + 1] end
+    doc.getPageXPointer = function(_, page)
+        return page == 1 and starts[1] or pointer(#text)
+    end
+    doc.getTextFromXPointer = function() return text end
+    doc.getNextVisibleWordEnd = function(_, start) return ends[start] end
+    doc.getNextVisibleWordStart = function(_, start) return next_word[start] end
+    doc.getScreenBoxesFromPositions = function(_, start)
+        local box = boxes[start]
+        return box and { box } or {}
+    end
+    doc.buffer = makeBuffer(320, 150)
+    local bb = makeBuffer(320, 150)
+    for _, box in pairs(boxes) do
+        doc.buffer:paintRect(box.x + 1, box.y + 5, box.w - 2, 12, 0)
+        -- Match the reader offset used by paintTo so the hint rectangles
+        -- remain clear in the live destination buffer.
+        bb:paintRect(box.x + 5, box.y + 13, box.w - 2, 12, 0)
+    end
+    overlay.view.visible_area = { w = 320, h = 150 }
+    local records = {
+        haven = { canonical = "haven", band = 6, specialist = 0 },
+    }
+    local auto = {
+        lookup = function(key) return records[key] end,
+        disabled = {},
+        line_density = 2,
+        hint = function() return "refuge" end,
+    }
+    overlay:configure(true, nil, {}, "above", auto)
+    overlay:paintTo(bb, 0, 0)
+    local per_line = {}
+    for _, item in ipairs(overlay.rendered) do
+        if item.auto and item.hint_box then
+            local y = item.word.boxes[1].y
+            per_line[y] = (per_line[y] or 0) + 1
+        end
+    end
+    local total = 0
+    for _, count in pairs(per_line) do
+        assert(count == 2, "Default density must paint two hints on each eligible line")
+        total = total + count
+    end
+    assert(total == 4, "Two lines must each exercise the two-hint default")
+
+    auto.line_density = 1
+    overlay:configure(true, nil, {}, "above", auto)
+    bb = makeBuffer(320, 150)
+    overlay:paintTo(bb, 0, 0)
+    per_line = {}
+    for _, item in ipairs(overlay.rendered) do
+        if item.auto and item.hint_box then
+            local y = item.word.boxes[1].y
+            per_line[y] = (per_line[y] or 0) + 1
+        end
+    end
+    total = 0
+    for _, count in pairs(per_line) do
+        assert(count == 1, "One hint per line setting must be honored")
+        total = total + count
+    end
+    assert(total == 2, "Two lines must each exercise the one-hint setting")
+
+    auto.line_density = 1
+end
+
+do
+    local overlay, doc = fixture()
+    local calls = 0
+    local records = { haven = { canonical = "haven", band = 6, specialist = 0 } }
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key)
+            calls = calls + 1
+            return records[key]
+        end,
+        disabled = {},
+        line_density = 2,
+        hint = function() return "refuge" end,
+    })
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(calls > 0, "A cold page must resolve automatic candidates")
+    assert(doc.scans > 0, "A cold page must scan page words")
+    local cold_calls, cold_scans = calls, doc.scans
+    overlay:paintTo(bb, 3, 2)
+    assert(calls == cold_calls, "A warm page cache must not resolve labels again")
+    assert(doc.scans == cold_scans, "A warm page cache must not scan page words again")
+end

@@ -4,11 +4,11 @@ LexiRead bundles a small offline hint glossary, not a full dictionary. Native di
 
 ## Bundled hint glossary
 
-`lexiread.koplugin/lexiread-hints.db` has 37,349 entries and is the default Word Wise source. It is resolved relative to the installed plugin module so it works after updates. It is stored and packaged as binary data, never line-ending normalized.
+`lexiread.koplugin/lexiread-hints.db` has 54,665 entries and is the default Word Wise source. It is resolved relative to the installed plugin module so it works after updates. It is stored and packaged as binary data, never line-ending normalized.
 
 The baseline comes from the open `wordwise.koplugin` glossary builder: Open English WordNet 2024 lemmas, project-written short glosses, and build-time frequency bands. LexiRead batches 01 through 08 add 7,760 entries and make 216 repair decisions. Batch 04 repairs 19 circular definitions. Batch 05 adds 46 pilot entries. Batch 06 adds 7,708 catalog-expansion entries selected from Open English WordNet 2025, English Wiktionary via Kaikki, the preserved research lexicon, and original LexiRead paraphrases. Batch 07 repairs four manner-frame glosses; batch 08 repairs five act-of/condition-frame glosses. The runtime also rejects a circular gloss if one is present in a stale database. The 7,708 new hints have 7,408 at 1-40 characters and 300 at 41-50 characters, with none over 50; the hard validator cap remains 72 characters.
 
-The external Longman LDOCE6 catalog contains 52,747 public lexical entries plus 95,162 internal resources and 2 alternate-file FAQ pages. Longman is a local editorial reference for sense selection and ordering only. No Longman definition, example, audio, image, or entry text is copied into the plugin or the runtime DB. The public catalog has a terminal status for every exact entry: direct hints, merged runtime keys, catalog-only redirects, needs-runtime-support entries, and documented rejects.
+The external Longman LDOCE6 catalog contains 52,747 public lexical entries plus 95,162 internal resources and 2 alternate-file FAQ pages. Longman is a local editorial reference for sense selection and ordering only. No Longman definition, example, audio, image, or entry text is copied into the plugin or the runtime DB. The public catalog has a terminal status for every exact entry: direct hints, merged runtime keys, catalog-only redirects, needs-runtime-support entries, and documented rejects. The catalog is a development artifact and is not packaged.
 
 No Kindle/Amazon/Merriam-Webster corpus is included. The personal-use Kindle converter is not the source of this file. Shorter Oxford is a style reference only; no commercial entry text is copied.
 
@@ -42,11 +42,11 @@ The archive and extracted dictionary live under the git-ignored `.lexiread-local
 
 Shorter Oxford was not used as a StarDict source. Longman LDOCE6 was used as a local editorial reference for the bundled hint catalog and as the source of the separate label-only automatic-hint index; no Longman definition, example, audio, image or entry text is copied or shipped. The native dictionary parser was tested against the open sources above.
 
-## Longman metadata labels
+## Word labels
 
-`lexiread.koplugin/lexiread-metadata.db` is a separate label index for automatic Word Wise hints. It contains 32,968 headwords and 83,294 surface forms, with W/S frequency, Communication 9000, AWL, register, technical and subject labels. It has no definitions, examples, audio, images or entry text.
+`lexiread.koplugin/lexiread-word-labels.db` is the separate label index for automatic Word Wise hints. It contains L2, CEFR, and wordfreq bands plus OEWN aliases and topic evidence. It has no definitions, examples, audio, images or entry text. `entry_exact` preserves case-sensitive hint lookup keys, while `entry_provenance` records canonical/official origin.
 
-The source hash, build tool and redistribution warning are in [METADATA-PROVENANCE.md](../lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md). The selection policy, density, interaction and fallback behavior are in [automatic hints](auto-hints.md). This index is not the bundled hint glossary and does not replace the native StarDict lookup.
+The build tool, pinned inputs, source hashes, and the NC-SA decision for L2 data are in [WORD-LABELS-PROVENANCE.md](../lexiread.koplugin/lexiread/reference-licenses/WORD-LABELS-PROVENANCE.md). The selection policy, density, interaction and fallback behavior are in [automatic hints](auto-hints.md). This index is not the bundled hint glossary and does not replace the native StarDict lookup.
 
 ## Tested results
 
@@ -68,7 +68,7 @@ The development matrix runs each source against `conundrum`, `ostensibly` and `u
 - Extract the first usable gloss, not the pronunciation, part of speech, etymology, citation, or example.
 - Treat HTML `div`, `p`, `li`, `dd` and `dt` boundaries and `br` as line breaks; strip tags and decode the entities supported by KOReader.
 - Ignore bracketed etymology spans that span lines, but keep inline `[syn: ...]` blocks from WordNet-style entries.
-- Do not claim a frequency ranking from the selected StarDict gloss. The first gloss is the first usable sense in the selected source, which may be archaic for GCIDE. The separate Longman metadata index carries frequency labels, but it is not a gloss source.
+- Do not claim a frequency ranking from the selected StarDict gloss. The first gloss is the first usable sense in the selected source, which may be archaic for GCIDE. The separate word-label index carries difficulty labels, but it is not a gloss source.
 - Review displays the full saved StarDict entry, including its senses and examples. It prefers the dictionary selected under Word Wise, then KOReader's first enabled dictionary. The inline view uses a complete gloss or clause up to 72 bytes. If an old card only has a short definition, a new lookup or **Build hints from earlier lookups** can fill in the full entry.
 - The overlay paints the complete hint only if it fits at one of the supported font sizes. It never truncates a hint on the page; the word mark may remain when no complete hint fits.
 

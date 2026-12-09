@@ -1,11 +1,9 @@
 # Automatic Word Wise hints
 
 LexiRead can show a short gloss after repeated lookups, when the reader asks
-for a hint, or automatically based on the word's metadata.
-
-The lookup threshold still controls word marks and review-card creation. A
-small caret points from an automatic hint to its word. Tapping the hint records
-one lookup and opens the dictionary.
+for a hint, or automatically from independent word labels. The lookup threshold
+still controls word marks and review-card creation. Tapping a hint records one
+lookup and opens the dictionary; painting a hint changes nothing.
 
 ## User model
 
@@ -17,199 +15,200 @@ one lookup and opens the dictionary.
 | Reader selects **I don't know this word** | unchanged | enabled with the manual hint | governed by the threshold |
 | Word is marked known or hidden | unchanged | suppressed | suppressed |
 
-This keeps the reading page quiet. The reader can ignore a hint, tap it for the
-full dictionary, or wait until the normal lookup threshold makes the word a
-marked, reviewable vocabulary item.
+The reader can ignore a hint, tap it for the full dictionary, or wait until the
+normal lookup threshold makes the word a marked, reviewable vocabulary item.
 
 ## Settings
 
-The settings live under **Tools > LexiRead > Word Wise > Automatic hints**.
+Settings live under **Tools > LexiRead > Word Wise > Automatic hints**.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `auto_hints` | on | Master switch for automatic hints |
-| `auto_hint_density` | Balanced | **Word difficulty** offers Rare academic words, Balanced, or Broader support |
-| `auto_hint_technical` | off | Allow entries with a technical label |
-| `auto_hint_subject` | off | Allow entries with subject labels such as LAW or MEDICINE |
-| `auto_hint_awl` | on | Promote W3/S3 academic-word-list candidates within the selected difficulty |
+| `auto_hint_min_band` | `Advanced` (index 5) | Minimum band: A1, A2, B1, B2, Advanced, or Most difficult |
+| `auto_hint_include_specialist` | on | Allow words with OEWN topic evidence at or above the band threshold |
+| `auto_line_density` | 2 | Number of automatic hints allowed per line when space permits: 1, 2, or 3 |
 
 The controls are disabled when Word Wise is off, the definition source is
-empty, or the metadata database is missing. They do not open a separate
-floating settings dialog; they follow the native KOReader reader menu's Word Wise
-submenu.
+empty, or the word-label database is missing or has an unsupported schema. They
+use the native LexiRead submenu, not a separate settings dialog.
 
-## Metadata source
+### Migration
 
-`lexiread.koplugin/lexiread-metadata.db` is a label-only index built from a
-local user-supplied **LDOCE6** MDX file. It contains no definitions, examples,
-audio, images, or entry text.
+A valid `auto_hint_min_band` index wins. If it is absent, the old
+`auto_hint_density` value maps as follows and is not rewritten during reading:
 
-- 32,968 headwords.
-- 83,294 surface forms, including generated inflections.
-- Source SHA-256: `c26037aee236dcc23043d42f893b606a8eecf5dd20725c6ebdf4c7f2b9f1d740`.
-- Build tool: `tools/build_longman_metadata.py`.
-- Provenance and redistribution warning: `lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md`.
-
-The following labels are retained per headword:
-
-| Label | Use |
+| Old `auto_hint_density` | New band |
 | --- | --- |
-| W1/W2/W3 | Written-frequency bands |
-| S1/S2/S3 | Spoken-frequency bands |
-| Communication 9000 | Longman's three reading bands, separate from W/S |
-| AWL | Academic Word List membership |
-| `registerlab` | Formal/informal style, technical, subject, and other labels |
-| POS and source keys | Provenance and form generation |
+| 1 | `Most difficult` (6) |
+| 2 | `Advanced` (5) |
+| 3 | `B2 and harder` (4) |
+| nil or invalid | `Advanced` (5) |
 
-The metadata is not a difficulty score. A word can be common in writing but
-rare in speech, academic without being rare, or technical without having a W/S
-label.
+The old technical, subject, and AWL toggles do not influence the new policy.
+The menu, summary, and runtime all use the same resolver. Settings are stored
+as option indexes; `Navigation.option(key, index).value` resolves the concrete
+band or line count.
 
-## Selection policy
+## Label source
 
-The policy is implemented in `lexiread/auto_hints.lua` and is deliberately
-rule-based rather than a single weighted score.
+`lexiread.koplugin/lexiread-word-labels.db` is a read-only, label-only database
+built by `tools/build_word_labels.py` from pinned sources:
 
-1. Exclude words with W1 or W2, or with S1 or S2. These are already common in
-   the reading context the feature serves.
-2. Exclude Communication 9000 band 3 (the high-frequency band).
-3. Exclude words whose entry consists entirely of domain-specific senses
-   unless the matching technical or subject switch is enabled. If an entry has
-   both flags, both switches must be enabled.
-4. Assign a tier from the remaining labels.
-   - Tier 1 is W3 or S3 with AWL promotion.
-   - Tier 2 adds other W3/S3 words and words without W/S in Communication band 1 with at least seven characters.
-   - Tier 3 adds words without W/S in Communication band 2 with at least seven characters.
-5. **Rare academic words** uses tier 1. **Balanced** includes tiers 1 and 2.
-   **Broader support** includes all three tiers. Without a frequency or
-   Communication label, a word can get a hint through lookups or a manual
-   request. Difficulty is independent of the number of hints on a page.
-6. Rank within the page by tier, then lower written/spoken frequency, lower
-   Communication band, AWL membership, and finally the formal/informal style
-   flag. This is a deterministic order, not a learned model.
-7. Allow at most one automatic hint on a line. Automatic hints may use the
-   other side of the word when the configured side is occupied by the adjacent
-   line. Manual hints keep the configured side.
+- L2 prevalence from Brysbaert et al. (OSF `c3m4e`), with L2 levels from OSF
+  `w47r2` retained for comparison;
+- CEFR-J 1.5 and Octanove 1.0;
+- wordfreq 3.1.1;
+- Open English WordNet 2025 for exact headwords, POS-specific exception forms,
+  Morphy aliases, and topic evidence.
 
-Examples from the bundled database:
+The database has no definitions, examples, Longman W/S/AWL labels, or source
+workbooks. `lexiread/reference-licenses/WORD-LABELS-PROVENANCE.md` records the
+pinned URLs, hashes, citations, licenses, and the authorized use of NC-SA data.
+Glosses come from `lexiread-hints.db`, never from the label database.
 
-| Word | Relevant labels | Result |
-| --- | --- | --- |
-| argument | W1, S1, Communication 3 | excluded |
-| analysis | W3, S3, Communication 2, AWL | tier 1 at every difficulty |
-| abandon | W3, Communication 2, AWL | tier 1 |
-| ubiquitous | Communication 1, no W/S, length 10 | tier 2 |
-| conundrum | no W/S, no Communication | qualifies by repeated lookup or explicit request |
+### Alias rules
 
-## Hint text
+An exact headword wins. Otherwise the builder considers noun, verb, adjective,
+and adverb exceptions by POS, applying Morphy only to POS entries without an
+exception. All candidate POS results are unioned. An alias is written only when
+exactly one OEWN/CEFR canonical remains. There is no adverb suffix rule.
 
-The hint text is always a complete, concise gloss. It is never a truncated
-dictionary entry or a repeated headword.
+For example, `insulated` resolves to `insulate`, while `refutation` remains an
+independent noun. `definitives` is not written because it has no unambiguous
+canonical. Alias labels inherit canonical CEFR, topic, and L2 data when the
+surface has no reliable L2 record. Effective Zipf is the maximum of surface and
+canonical values when both exist, so an unusual inflected tail cannot lower the
+band. `forms.zipf_x100` preserves the original surface frequency.
 
-1. If the selected definition dictionary has a saved hint for the word, use it.
-2. Otherwise use the bundled learning glossary, which is available offline.
-3. If neither source has a usable complete gloss, do not paint a hint. The word
-   is still available through the normal dictionary lookup flow.
+## Band policy
 
-**I don't know this word** uses a valid cached short definition or a matching
-gloss from the built-in database, even for a word without Longman metadata.
-The request applies across books and reactivates a Known or Hidden word. It
-leaves the lookup count and review schedule unchanged. Marking the word Known
-or Hidden clears the request.
+`assign_band` is the single implementation used by the builder and the audit.
+It returns no label rather than assuming C2.
 
-The Longman metadata database is not used to read definitions. The selected
-StarDict dictionary remains the full lookup source; the bundled glossary is the
-default concise source. This is why automatic hints work for untracked words
-even when the selected dictionary only creates a saved definition after a
-lookup.
+1. With L2 `nobs >= 100`, use L2 accuracy directly and set basis `l2`. If the
+   word independently has CEFR B2 or lower and the L2 band is advanced, cap it
+   at the CEFR level. This prevents one L2 result from promoting a common word
+   to advanced, while preserving the approved L2 bands for non-advanced words.
+2. Without reliable L2, use CEFR. For CEFR C1/C2 with Zipf at least 4.50, use
+   the Zipf band with basis `common_guard`; this avoids letting one advanced
+   sense determine the whole word. Otherwise use the CEFR band.
+3. Without reliable L2 or CEFR, use Zipf and basis `zipf`.
+4. Without any label, write no entry and no hint.
 
-The overlay paints a hint only when it fits at one of the supported font sizes.
-It never shortens the text. If no side has room, no automatic hint is shown.
+| Band | Menu | L2 accuracy | CEFR fallback | Zipf fallback |
+| ---: | --- | --- | --- | --- |
+| 1 | A1 and harder | >= 0.995 | A1 | >= 5.00 |
+| 2 | A2 and harder | 0.980 to <0.995 | A2 | 4.25 to <5.00 |
+| 3 | B1 and harder | 0.950 to <0.980 | B1 | 3.90 to <4.25 |
+| 4 | B2 and harder | 0.900 to <0.950 | B2 | 3.45 to <3.90 |
+| 5 | Advanced | 0.700 to <0.900 | C1 | 2.60 to <3.45 |
+| 6 | Most difficult | <0.700 | C2 | <2.60 |
 
-## Rendering and interaction
+The default is band 5. The 3.45 Zipf split is the selected editorial cutoff;
+340 and 350 were also tested on holdout A. L2 accuracy describes recognition in
+a research sample, not understanding or CEFR membership. L2 level and L1
+accuracy are comparison data only. Specialist labels never raise a band.
 
-- Automatic hints are drawn in the same E Ink-compatible text style as manual
-  hints and use the page background for contrast.
-- A caret points from the visible gloss to the word. It faces down for a
-  hint above the word and up for a hint below it.
-- **Hint appearance** offers font, size, and a choice of caret or plain text
-  under **Definitions on page**.
-- **Word Wise → Definitions on page → Hint spacing** adjusts the gap between
-  the caret and the word. The default is **Comfortable**. LexiRead also checks
-  for clear space between the hint and the neighboring line. If both gaps
-  cannot fit, the hint is skipped on that occurrence.
-- **Word Wise → Definitions on page → Line spacing for this book** opens up
-  the whole book for more hints. It changes KOReader's native per-book setting,
-  also available in the reader's bottom menu. Changing it reflows the book.
-- The hint's hit area opens the same inline lookup path as a tapped manual
-  hint. The display itself does not create a lookup.
-- A word with a normal threshold hint uses the manual hint path. The automatic
-  path is only used when no manual eligibility exists.
-- Known and hidden words are suppressed. A tracked word below the threshold
-  may still receive an automatic hint; the threshold governs the mark and card,
-  not the automatic eligibility path.
-- No network request is made for automatic hints.
+### Verified examples
 
-## Performance
+| Word | Basis | Band | Result at default |
+| --- | --- | ---: | --- |
+| insulate | L2 0.8706 | 5 | eligible |
+| insulated | L2 0.8467 | 5 | eligible, canonical `insulate` |
+| obstinate | L2 0.6547 | 6 | eligible |
+| conundrum | L2 0.4660 | 6 | eligible |
+| refutation | L2 0.4783 | 6 | eligible, specialist |
+| ubiquitous | L2 0.5565 | 6 | eligible |
+| bang | L2 0.9302 | 4 | below threshold |
+| evolution | L2 0.9834 | 2 | below threshold |
+| briefly | L2 0.9067 | 4 | below threshold |
+| proof / formula | L2 0.9683 | 3 | below threshold |
+| emotional | L2 0.9923 | 2 | below threshold |
+| core | L2 0.9258 | 4 | below threshold |
 
-The first implementation read the whole metadata database into Lua tables on
-each overlay refresh. That was both unnecessary and visible on ZenOS: the
-600 ms tap-suppression window could close before the probe's hint tap.
+## Selection and ranking
 
-The current implementation:
+`AutoHints.classify(row, settings)` returns true only when the row has a band,
+the band meets `min_band`, and specialist words are allowed. It does not use
+word length, AWL, WordWise, Longman labels, or a weighted score.
 
-- opens the metadata database once per process;
-- prepares indexed headword and form statements;
-- resolves only the words actually scanned on the page;
-- caches each surface result for the current overlay configuration;
-- keeps the track, known, and hidden suppression set in a small table;
-- does not rebuild the metadata index on page turns.
+`buildAutoHints` loads the labels handle once, excludes known/hidden words
+before lookup, and resolves only scanned surfaces. Missing labels, a missing
+DB, or a schema/version failure disables automatic hints while manual hints,
+StarDict, and Review continue. SQL errors are logged once per handle/path and
+are not treated as ordinary misses.
 
-The ZenOS tap-suppression probe passes again after the change.
+The overlay scans up to 1,400 words, keeps at most 64 manual marks, and defers
+automatic geometry until a candidate has a valid gloss and is at least eight
+tokens from the previous automatic candidate. Automatic candidates are ranked
+by band descending, specialist descending, then token order. At most 64
+automatic geometries are evaluated per page; a failed fit does not consume the
+remaining candidate budget.
+
+Manual hints are laid out first and always win over an automatic candidate for
+the same word. The default permits two automatic hints on a visual line when
+they fit; the setting can change this to one or three. Automatic hints may use
+the opposite side of the word when the preferred side is occupied; manual
+hints keep the configured side. No hint is painted if a complete gloss cannot
+fit. Hit areas exist only for painted hints.
+
+## Hint text and interaction
+
+The resolver tries the selected dictionary's exact saved hint, then its
+canonical alias, and then the bundled glossary. It never calls the full
+dictionary during paint and never paints a truncated fragment. If no source
+has a usable gloss, the candidate is skipped and the next candidate is tried.
+
+`I don't know this word` uses a valid cached short definition or a matching
+bundled gloss, even without labels. That request is separate from automatic
+eligibility and leaves lookup count and review scheduling unchanged.
+
+## Rendering and performance
+
+- Hints use the native page background, ink, font, and scaling. Night mode is
+  supported; color is never the only carrier of meaning.
+- The caret, plain-text style, font size, spacing, and line spacing are native
+  LexiRead settings.
+- The labels handle keeps a 2,048-entry positive/negative cache that resets
+  when full. Prepared exact and alias queries mean at most two SQL point
+  lookups per cold surface. Warm page geometry does not query labels again.
+- The page cache is invalidated by page position, dimensions, hint area, line
+  spacing, dictionary selection, and known/hidden state. No label rebuild
+  happens on page turns.
 
 ## Files
 
 | File | Responsibility |
 | --- | --- |
-| `lexiread.koplugin/lexiread/metadata.lua` | Lazy indexed metadata handle and form resolution |
-| `lexiread.koplugin/lexiread/auto_hints.lua` | Rule-based eligibility and density tiers |
-| `lexiread.koplugin/lexiread/overlay.lua` | Hint-only mark path, per-line density, side fallback |
-| `lexiread.koplugin/main.lua` | Configuration, per-surface lookup, bundled fallback |
-| `lexiread.koplugin/lexiread/navigation.lua` | Native settings rows and help text |
-| `lexiread.koplugin/lexiread-metadata.db` | Label-only Longman metadata |
-| `lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md` | Source hash, label scope, redistribution warning |
+| `lexiread.koplugin/lexiread/word_labels.lua` | Validated read-only label handle and bounded cache |
+| `lexiread.koplugin/lexiread/auto_hints.lua` | Band and specialist eligibility |
+| `lexiread.koplugin/lexiread/overlay.lua` | Deferred candidate geometry, ranking, line density, side fallback |
+| `lexiread.koplugin/main.lua` | Settings resolver, migration, known/hidden filter, exact/canonical gloss |
+| `lexiread.koplugin/lexiread/navigation.lua` | Native settings rows and help |
+| `lexiread.koplugin/lexiread-word-labels.db` | Bands, aliases, evidence, source hashes |
+| `lexiread.koplugin/lexiread/reference-licenses/WORD-LABELS-PROVENANCE.md` | Sources, hashes, licenses, NC-SA decision |
 
 ## Verification
 
-The development test suite and native probes cover:
+Deterministic tests cover policy boundaries, CEFR conflicts, alias ambiguity,
+POS conflicts, missing/unsupported DB, cache behavior, migration, settings
+callbacks, and the full-hint database. Native probes cover automatic paint,
+tap counting, popup source, manual behavior, and no pre-lookup mark.
 
-- an automatic hint paints for an untracked word;
-- it paints a caret pointing toward the gloss's word;
-- it creates no vocabulary record before tapping;
-- tapping records exactly one lookup;
-- the stock, ZenOS and SimpleUI profiles all pass the same native probe;
-- every one of the 37,349 bundled glosses passes the runtime circularity,
-  markup and fragment checks.
-
-The test harness is part of the development workspace and is not included in
-the public source distribution.
+Real-book tests scan every page of seven books, including the full target
+matrix. The full 54,665-entry hint DB is checked row-by-row, with a report of
+labels, bands, provenance, gloss availability, and cold/warm lookups. Package
+checks compare the ZIP's database bytes with the source files.
 
 ## Limitations
 
-- The metadata database is derived from a commercial dictionary's labels. The
-  repository ships it with a provenance and rights warning, not a claim that
-  the labels are freely redistributable. A distributor must verify the
-  applicable rights or remove the file. Without it, automatic hints stay off
-  and the rest of LexiRead continues to work.
-- The policy is a transparent editorial rule set, not a validated difficulty
-  model. Real-reader testing may change the tier boundaries or density.
-- The label database covers 32,968 headwords and 83,294 forms. It does not cover
-  every Longman entry or every phrase, and the label aggregation is deliberately
-  conservative.
-- Automatic hints are painted only in paginated, single-page EPUB view, matching
-  the overlay's existing scope.
-- Physical E Ink contrast, ghosting, and touch accuracy have not been tested.
-  The verification uses the KOReader emulator, stock KOReader, ZenOS and
-  SimpleUI in WSL.
-- The metadata file is packaged as binary data and must not be line-ending
-  normalized.
+- Bands are editorial policy, not validated CEFR measurements or a learned
+  difficulty model.
+- Phrase and acronym entries remain available for glossary/manual lookup but
+  are not automatic token candidates in this release.
+- Painting depends on available line space; a label can be eligible while a
+  particular occurrence is skipped. Real-book sweeps classify these misses.
+- Automatic hints require single-page EPUB mode, matching the overlay scope.
+- Emulator evidence is not physical E Ink evidence. Ghosting, refresh feel,
+  touch accuracy, and hardware-key behavior still require device testing.

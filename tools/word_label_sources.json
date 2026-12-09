@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "sources": {
+    "cefrj": {
+      "filename": "cefrj-vocabulary-profile-1.5.csv",
+      "url": "https://raw.githubusercontent.com/openlanguageprofiles/olp-en-cefrj/d4e45b75b38f27b30dfc5c44d8c571aec7e7092f/cefrj-vocabulary-profile-1.5.csv",
+      "sha256": "b0dd3c635f1c9a4fdf1490c7e5b7c48e8bbe55b652ad0c9860a95f98e10ae498",
+      "version": "1.5"
+    },
+    "octanove": {
+      "filename": "octanove-vocabulary-profile-c1c2-1.0.csv",
+      "url": "https://raw.githubusercontent.com/openlanguageprofiles/olp-en-cefrj/d4e45b75b38f27b30dfc5c44d8c571aec7e7092f/octanove-vocabulary-profile-c1c2-1.0.csv",
+      "sha256": "18c33a407f2f89f7b8de9671c6d45fe3ea0bce45e7d2d7dcaab48d73e0f7b380",
+      "version": "1.0"
+    },
+    "wordfreq": {
+      "filename": "wordfreq-3.1.1-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/24/61/62835c475d69872d30689f284497853fe33fe1d6dd18f57346d13305861d/wordfreq-3.1.1-py3-none-any.whl",
+      "sha256": "4b1c6ecffc6198be3396d5cf871c4423ca71c907c231348d352dd54d62b97473",
+      "version": "3.1.1"
+    },
+    "oewn": {
+      "filename": "english-wordnet-2025.zip",
+      "url": "https://en-word.net/static/english-wordnet-2025.zip",
+      "sha256": "38b16326159f51853626b7d24a44c453fa88ab33f06fce5ec8fc5996d1c2be93",
+      "version": "2025"
+    },
+    "l2_levels": {
+      "filename": "l2-levels-w47r2.xlsx",
+      "url": "https://osf.io/download/w47r2/",
+      "sha256": "4c0cf03820b4d691921254f25f2ac7ad7a9b30965b2cf88d311cb24578712108",
+      "version": "OSF w47r2"
+    },
+    "l2_prevalence": {
+      "filename": "l2-prevalence-c3m4e.xlsx",
+      "url": "https://osf.io/download/c3m4e/",
+      "sha256": "9971b318a0c5a7aaf7a0e92350e445f74e2dd2aba4728d2a86439169b1b0e33d",
+      "version": "OSF c3m4e"
+    }
+  }
+}

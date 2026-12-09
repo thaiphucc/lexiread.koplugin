@@ -156,6 +156,6 @@ polling.
 
 LexiRead is licensed under [AGPL-3.0-or-later](LICENSE). The bundled hint
 glossary is documented in [HINTS-LICENSE.md](lexiread.koplugin/HINTS-LICENSE.md).
-The Longman label index is documented separately in
-[METADATA-PROVENANCE.md](lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md);
-it contains labels only and is not covered by the plugin code license.
+The word-label sources and licenses are documented separately in
+[WORD-LABELS-PROVENANCE.md](lexiread.koplugin/lexiread/reference-licenses/WORD-LABELS-PROVENANCE.md).
+Those labels are not covered by the plugin code license.

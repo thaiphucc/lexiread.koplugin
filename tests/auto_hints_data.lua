@@ -1,28 +1,41 @@
 local AutoHints = require("lexiread/auto_hints")
 local Hints = require("lexiread/hints")
-local Metadata = require("lexiread/metadata")
+local WordLabels = require("lexiread/word_labels")
 
 local root = assert(arg[1], "pass the repository root")
-local path = Metadata.path(root .. "/lexiread.koplugin")
-assert(Metadata.load(path), "The bundled Longman metadata must be readable")
+local labels = assert(WordLabels.open(root .. "/lexiread.koplugin"),
+    "The bundled word-label database must be readable")
 
--- Verify the policy against actual dictionary entries, including glosses
--- that exist when a matching Longman level does not.
-for _, word in ipairs({ "adrenaline", "counterintuitive", "conundrum", "insulate" }) do
-    assert(Hints.lookup(word), word .. " must have a short definition")
-    assert(not AutoHints.classify(Metadata.lookup(path, word), { mode = 3 }),
-        word .. " must require a lookup or a manual hint request")
+local function row(word)
+    local record = labels:lookup(word)
+    if record then
+        record.word = word
+        return record
+    end
 end
 
-for _, word in ipairs({ "biscuit", "opportunity", "however", "emotional" }) do
-    local row = assert(Metadata.lookup(path, word))
-    assert(not AutoHints.classify(row, { mode = 3 }), word .. " is too common for automatic hints")
+for _, word in ipairs({ "conundrum", "insulate", "insulated", "obstinate", "refutation" }) do
+    local value = assert(row(word), "Missing label for " .. word)
+    assert(AutoHints.classify(value, { min_band = 5, include_specialist = 1 }),
+        word .. " must be eligible at Advanced")
+    assert(Hints.lookup(word) or Hints.lookup(value.canonical),
+        word .. " must have a short definition")
 end
 
-for _, word in ipairs({ "ubiquitous", "deduction", "deductions" }) do
-    local row, canonical = Metadata.lookup(path, word)
-    assert(Hints.lookup(word) or Hints.lookup(canonical), word .. " must have a hint")
-    assert(AutoHints.classify(row, { mode = 2 }), word .. " should be eligible at Balanced")
+for _, word in ipairs({ "bang", "evolution", "briefly", "proof", "formula", "emotional", "core" }) do
+    local value = assert(row(word), "Missing label for " .. word)
+    assert(not AutoHints.classify(value, { min_band = 5, include_specialist = 1 }),
+        word .. " must be below Advanced")
 end
+
+local ubiquitous = assert(row("ubiquitous"))
+assert(AutoHints.classify(ubiquitous, { min_band = 5, include_specialist = 1 }),
+    "The native flow uses ubiquitous at min 4 only to stay independent of the cutoff")
+assert(Hints.lookup("ubiquitous") or Hints.lookup(ubiquitous.canonical))
+assert(labels:lookup("insulated").canonical == "insulate", "Alias must resolve to its OEWN lemma")
+assert(Hints.lookup("insulate") == "cover to block heat or sound",
+    "The canonical gloss must back the alias manual-hint path")
+assert(labels:lookup("definitives") == nil, "Ambiguous aliases must not be written")
+labels:close()
 
 print("Automatic hint data tests passed")

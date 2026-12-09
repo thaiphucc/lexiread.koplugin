@@ -100,13 +100,15 @@ end
 
 function Overlay:scan(first, last, width, height)
     local document = self.document
-    local marks = {}
+    local manual, automatic = {}, {}
     local node = {}
+    local scanned = 0
     local start = document:getPrevVisibleWordStart(first) or first
     for order = 1, MAX_WORDS_SCANNED do
         if not start or (last and document:compareXPointers(start, last) ~= 1) then break end
         local finish = document:getNextVisibleWordEnd(start)
         if not finish or document:compareXPointers(start, finish) ~= 1 then break end
+        scanned = scanned + 1
         if document:compareXPointers(first, finish) == 1 then
             local text = wordText(document, start, finish, node)
             local key = Words.key(text)
@@ -116,23 +118,34 @@ function Overlay:scan(first, last, width, height)
             if auto and self.auto_disabled[key] then auto = nil end
             local hint = self.hint_position and type(value) == "string" and Words.clean(value)
             if (value or auto) and (self.style or (hint and hint ~= "") or auto) then
-                local boxes = {}
-                local original = document:getScreenBoxesFromPositions(start, finish, true)
-                for _, box in ipairs(original) do
-                    local on_screen = clip(box, width, height)
-                    if on_screen then boxes[#boxes + 1] = on_screen end
-                end
-                if #boxes > 0 then
-                    local whole = #original == 1 and boxes[1].h == original[1].h
-                        and boxes[1].w == original[1].w
-                        and document:compareXPointers(start, first) ~= 1
-                        and (not last or document:compareXPointers(last, finish) ~= 1)
-                    marks[#marks + 1] = {
-                        key = key, text = text, pos0 = start, pos1 = finish, boxes = boxes,
-                        hint_text = whole and hint and #hint <= MAX_HINT_BYTES and hint or nil,
-                        auto = auto, order = order,
+                if value then
+                    if #manual < MAX_MARKED_WORDS then
+                        local boxes = {}
+                        local original = document:getScreenBoxesFromPositions(start, finish, true)
+                        for _, box in ipairs(original) do
+                            local on_screen = clip(box, width, height)
+                            if on_screen then boxes[#boxes + 1] = on_screen end
+                        end
+                        if #boxes > 0 then
+                            local whole = #original == 1 and boxes[1].h == original[1].h
+                                and boxes[1].w == original[1].w
+                                and document:compareXPointers(start, first) ~= 1
+                                and (not last or document:compareXPointers(last, finish) ~= 1)
+                            manual[#manual + 1] = {
+                                key = key, text = text, pos0 = start, pos1 = finish, boxes = boxes,
+                                hint_text = whole and hint and #hint <= MAX_HINT_BYTES and hint or nil,
+                                order = order,
+                            }
+                        end
+                    end
+                else
+                    -- Collect all automatic descriptors before ranking. The
+                    -- 8-token distance is applied to selected candidates after
+                    -- sorting, so an early easy word cannot hide a later hard one.
+                    automatic[#automatic + 1] = {
+                        key = key, text = text, pos0 = start, pos1 = finish,
+                        order = order, auto = auto,
                     }
-                    if #marks == MAX_MARKED_WORDS then break end
                 end
             end
         end
@@ -140,7 +153,7 @@ function Overlay:scan(first, last, width, height)
         if not next_start or document:compareXPointers(start, next_start) ~= 1 then break end
         start = next_start
     end
-    return marks
+    return manual, automatic, { scanned = scanned }
 end
 
 local function brightness(buffer, x, y)
@@ -295,22 +308,31 @@ end
 
 local function autoLess(a, b)
     local left, right = a.auto, b.auto
-    if left.tier ~= right.tier then return left.tier < right.tier end
-    if left.freq ~= right.freq then return left.freq < right.freq end
-    if left.communication ~= right.communication then
-        return left.communication < right.communication
-    end
-    if left.awl ~= right.awl then return left.awl > right.awl end
-    if left.style ~= right.style then return left.style > right.style end
+    if left.band ~= right.band then return left.band > right.band end
+    if left.specialist ~= right.specialist then return left.specialist > right.specialist end
     return (a.order or 0) < (b.order or 0)
 end
 
-local function autoAllowed(mark, selected)
+local function sameVisualLine(a, b)
+    local left = a.boxes and a.boxes[1]
+    local right = b.boxes and b.boxes[1]
+    return left and right and math.abs(left.y - right.y) < 2
+end
+
+local function autoAllowed(mark, selected, line_limit)
+    local line_count = 0
     for _, other in ipairs(selected) do
-        if math.abs((mark.order or 0) - (other.order or 0)) < 8 then return false end
-        local a, b = mark.boxes[1], other.boxes[1]
-        if a and b and math.abs(a.y - b.y) < 2 then return false end
+        if sameVisualLine(mark, other) then
+            line_count = line_count + 1
+            -- Cross-line candidates are adjacent in token order but do not
+            -- compete for the same visual space. Leave those collisions to
+            -- placeHint's obstacle and ink checks.
+            if math.abs((mark.order or 0) - (other.order or 0)) < 8 then
+                return false, "spacing"
+            end
+        end
     end
+    if line_count >= line_limit then return false, "line_density" end
     return true
 end
 
@@ -340,10 +362,18 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
         last = pageStart(number + 1)
         if not last or last == "" or document:compareXPointers(first, last) ~= 1 then return end
     end
-    local marks = self:scan(first, last, width, hint_bottom)
-    local manual, automatic = {}, {}
-    for _, mark in ipairs(marks) do
-        if mark.auto then automatic[#automatic + 1] = mark else manual[#manual + 1] = mark end
+    local manual, automatic, scan_stats = self:scan(first, last, width, hint_bottom)
+    local auto_stats = {
+        scanned = scan_stats.scanned, eligible = #automatic,
+        selected = 0, misses = {},
+    }
+    local function miss(mark, reason)
+        auto_stats.misses[#auto_stats.misses + 1] = {
+            key = mark.key, canonical = mark.auto and mark.auto.canonical,
+            band = mark.auto and mark.auto.band,
+            specialist = mark.auto and mark.auto.specialist,
+            order = mark.order, reason = reason,
+        }
     end
     local obstacles = {}
     local budget = { left = MAX_LAYOUT_PIXELS }
@@ -362,27 +392,54 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
         end
         table.sort(automatic, autoLess)
         local selected = {}
-        for _, mark in ipairs(automatic) do
-            if autoAllowed(mark, selected) then
-                local hint = self.auto.hint(mark.key, mark.auto.canonical)
-                hint = hint and Words.clean(hint) or nil
-                if hint and hint ~= "" and #hint <= MAX_HINT_BYTES
-                    and not hint:find("%.%.%.$") and not hint:find("…$") then
-                    mark.hint_text = hint
-                    local placed = self:placeHint(mark, source, limits, obstacles, budget)
-                    if placed then
-                        mark.hint = placed
-                        selected[#selected + 1] = mark
+        local geometry_count = 0
+        local line_limit = self.auto and self.auto.line_density or 2
+        for index, mark in ipairs(automatic) do
+            if geometry_count >= MAX_MARKED_WORDS or budget.left <= 0 then
+                for rest = index, #automatic do miss(automatic[rest], "geometry_budget") end
+                break
+            end
+            local hint = self.auto.hint(mark.key, mark.auto.canonical)
+            hint = hint and Words.clean(hint) or nil
+            if not hint or hint == "" or #hint > MAX_HINT_BYTES
+                or hint:find("%.%.%.$") or hint:find("…$") then
+                miss(mark, "no_gloss")
+            else
+                mark.hint_text = hint
+                local boxes = {}
+                local original = document:getScreenBoxesFromPositions(mark.pos0, mark.pos1, true)
+                for _, box in ipairs(original) do
+                    local on_screen = clip(box, width, height)
+                    if on_screen then boxes[#boxes + 1] = on_screen end
+                end
+                if #boxes == 0 then
+                    miss(mark, "no_geometry")
+                else
+                    geometry_count = geometry_count + 1
+                    mark.boxes = boxes
+                    local allowed, reason = autoAllowed(mark, selected, line_limit)
+                    if not allowed then
+                        miss(mark, reason)
+                    else
+                        local placed = self:placeHint(mark, source, limits, obstacles, budget)
+                        if placed then
+                            mark.hint = placed
+                            selected[#selected + 1] = mark
+                        else
+                            miss(mark, "fit")
+                        end
                     end
                 end
             end
         end
+        auto_stats.selected = #selected
         for _, mark in ipairs(selected) do manual[#manual + 1] = mark end
     end
-    marks = manual
+    local marks = manual
     self.page = {
         number = number, pos = current_pos, width = width, height = height,
-        hint_bottom = hint_bottom, line_spacing = line_spacing, selection = selection, marks = marks,
+        hint_bottom = hint_bottom, line_spacing = line_spacing, selection = selection,
+        marks = marks, stats = auto_stats,
     }
     return marks
 end
@@ -476,6 +533,9 @@ function Overlay:paint(buffer, x, y)
             end
             rendered[#rendered + 1] = {
                 hint_box = hint_box, auto = mark.auto and true or false,
+                hint_text = mark.hint_text,
+                band = mark.auto and mark.auto.band,
+                canonical = mark.auto and mark.auto.canonical,
                 word = { key = mark.key, text = mark.text, pos0 = mark.pos0, pos1 = mark.pos1, boxes = boxes },
             }
         end

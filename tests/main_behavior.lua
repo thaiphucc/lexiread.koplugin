@@ -6,6 +6,7 @@ local modules = {
     "lexiread/definitions", "lexiread/history", "lexiread/hints", "lexiread/hub",
     "lexiread/library", "lexiread/lookup", "lexiread/navigation", "lexiread/overlay",
     "lexiread/schedule", "lexiread/store", "lexiread/words", "lexiread/hint_quality",
+    "lexiread/word_labels",
 }
 for name_index, name in ipairs(modules) do
     saved[name] = package.loaded[name]
@@ -23,6 +24,17 @@ local function class()
     return value
 end
 
+local word_labels = {}
+function word_labels.open() return word_labels end
+function word_labels:lookup(surface)
+    if surface == "insulated" then return { canonical = "insulate", band = 5, specialist = 0 } end
+    if surface == "ubiquitous" then return { canonical = "ubiquitous", band = 6, specialist = 0 } end
+    if surface == "conundrum" then return { canonical = "conundrum", band = 6, specialist = 0 } end
+    if surface == "adrenaline" then return nil end
+end
+function word_labels:close() end
+package.loaded["lexiread/word_labels"] = word_labels
+
 local hint_setting = "lexiread-hints"
 local dictionary_hint = "a reason for a claim"
 local bundled_hint = "a reason for a claim / a disagreement"
@@ -35,6 +47,7 @@ function hints.lookup(key)
     if key == "conundrum" then return "a confusing problem or puzzle" end
     if key == "analysis" then return "a detailed examination" end
     if key == "adrenaline" then return "a body-speeding hormone" end
+    if key == "insulate" then return "cover to block heat or sound" end
     if key == "ubiquitous" then return "present almost everywhere" end
     if key == "distribution" then return "the act of distributing" end
 end
@@ -180,27 +193,42 @@ plugin:refreshOverlay()
 assert(overlay_state.eligible.argument == bundled_hint,
     "The bundled hint must be used when selected")
 assert(overlay_state.automatic and overlay_state.automatic.lookup("ubiquitous"),
-    "A metadata candidate must be available without lookup history")
+    "A label candidate must be available without lookup history")
+assert(overlay_state.automatic.lookup("insulated").canonical == "insulate",
+    "Automatic alias must resolve to the OEWN canonical")
 assert(plugin:hintFor("argument") == bundled_hint)
+local alias_hint, alias_source = plugin:hintFor("insulated")
+assert(alias_hint == "cover to block heat or sound" and alias_source == "lexiread-hints",
+    "Manual hints must fall back to the canonical label form")
+assert(plugin:requestedHintFor("insulated") == "cover to block heat or sound",
+    "Explicit hint requests must use the canonical label form")
+assert(plugin:hintFor("insulated") == "cover to block heat or sound",
+    "Manual aliases must keep the canonical hint")
 hint_setting = "en-en"
 dictionary_hint = nil
-settings.auto_hint_density = 3
 plugin.auto_hints = nil
 assert(plugin:buildAutoHints(), "Automatic hints must build with another definition source")
 local fallback = assert(plugin:autoHintFor("ubiquitous"),
     "An untracked word must fall back to the bundled concise glossary")
 assert(fallback ~= "", "An eligible word must have a concise hint")
 assert(not plugin:autoHintFor("adrenaline"),
-    "An open gloss must not make a word with no Longman row automatic")
-assert(not plugin:autoHintFor("conundrum"),
-    "A Longman entry without difficulty labels must still require a lookup or a hint request")
+    "An open gloss must not make a word with no label row automatic")
+assert(plugin:autoHintFor("conundrum"),
+    "A labelled word with a gloss must now be automatic")
+local original_open = word_labels.open
+word_labels.open = function() return nil end
 plugin.plugin_root = root .. "/tests/fixtures/nonexistent-plugin"
+plugin.word_labels = nil
 assert(not plugin:buildAutoHints() and not plugin:autoHintFor("ubiquitous"),
-    "Missing Longman metadata must disable automatic hints")
+    "Missing word labels must disable automatic hints")
+word_labels.open = original_open
+plugin.plugin_root = nil
+plugin.word_labels = nil
+assert(plugin:buildAutoHints(), "Automatic hints recover when labels are available")
 assert(plugin:requestedHintFor("adrenaline") == "a body-speeding hormone",
     "The same word must still be available to an explicit hint request")
 plugin.plugin_root = nil
-settings.auto_hint_density = nil
+plugin.word_labels = nil
 plugin.auto_hints = nil
 hint_setting = "lexiread-hints"
 hint_setting = "en-en"
@@ -299,7 +327,7 @@ local wordwise = sections[5].sub_item_table_func()
 local auto
 for _, row in ipairs(wordwise) do if row.id == "auto" then auto = row end end
 assert(auto, "Automatic hints group missing from Word Wise")
-assert(auto.text_func():find("Balanced", 1, true), auto.text_func())
+assert(auto.text_func():find("Advanced", 1, true), auto.text_func())
 local function autoItem(id)
     for _, item in ipairs(auto.sub_item_table) do
         if item.id == id then return item end
@@ -307,16 +335,25 @@ local function autoItem(id)
 end
 local autoShow = assert(autoItem("auto_show"), "Show automatic hints missing")
 assert(autoShow.checked_func() == true)
-local difficulty = assert(autoItem("auto_hint_density"))
+local difficulty = assert(autoItem("auto_hint_min_band"))
 assert(difficulty.text_func():find("Word difficulty", 1, true))
-settings.auto_hint_density, settings.auto_hint_awl = 1, 0
-assert(auto.text_func():find("Rare academic words", 1, true))
-assert(difficulty.text_func():find("Rare academic words", 1, true))
-assert(difficulty.sub_item_table[1].checked_func())
-assert(not autoItem("auto_awl").checked_func())
-difficulty.sub_item_table[3].callback()
-assert(plugin:autoHintSettings().mode == 3 and difficulty.sub_item_table[3].checked_func())
-settings.auto_hint_density, settings.auto_hint_awl = nil, nil
+settings.auto_hint_min_band = 6
+assert(auto.text_func():find("Most difficult", 1, true))
+assert(difficulty.text_func():find("Most difficult", 1, true))
+assert(difficulty.sub_item_table[6].checked_func())
+difficulty.sub_item_table[4].callback()
+assert(plugin:autoHintSettings().min_band == 4 and difficulty.sub_item_table[4].checked_func())
+local density = assert(autoItem("auto_line_density"))
+assert(density.sub_item_table[2].checked_func(), "Two hints per line is the default")
+density.sub_item_table[1].callback()
+assert(plugin:autoHintSettings().line_density == 1 and density.sub_item_table[1].checked_func())
+local specialist = assert(autoItem("auto_hint_include_specialist"))
+assert(specialist.checked_func())
+specialist.callback()
+assert(plugin:autoHintSettings().include_specialist == 0)
+specialist.callback()
+settings.auto_hint_min_band = nil
+settings.auto_line_density = nil
 autoShow.callback()
 assert(autoShow.checked_func() == false)
 assert(auto.text_func():find("Off", 1, true), auto.text_func())

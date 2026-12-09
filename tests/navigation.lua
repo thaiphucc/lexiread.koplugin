@@ -57,13 +57,19 @@ assert(byId(wordwise, "threshold").mandatory == "3", "Minimum lookups affects ma
 assert(byId(marks.children, "mark_words").checked)
 assert(byId(marks.children, "mark_style").mandatory == "Underline")
 local auto = byId(wordwise, "auto")
-assert(auto and auto.mandatory == "Balanced", "Automatic hints need a visible difficulty setting")
+local auto_state = {
+    due = 0, waiting = 0, words = 0, has_document = true, dictionary = "en-en",
+    overlay_enabled = 1, overlay_hints = 1, overlay_underline = 1,
+    hint_position = 1, threshold = 3, mark_style = 1, reopen_known = 1,
+    auto_hints = 1, auto_hint_min_band = 5, word_labels_available = true,
+}
+local auto = byId(Navigation.root(auto_state)[5].children, "auto")
+assert(auto and auto.mandatory == "Advanced", "Automatic hints need a visible difficulty setting")
 assert(byId(auto.children, "auto_show").checked)
-assert(byId(auto.children, "auto_hint_density").text == "Word difficulty")
-assert(byId(auto.children, "auto_hint_density").mandatory == "Balanced")
-assert(byId(auto.children, "auto_technical").checked == false)
-assert(byId(auto.children, "auto_subject").checked == false)
-assert(byId(auto.children, "auto_awl").checked)
+assert(byId(auto.children, "auto_hint_min_band").text == "Word difficulty")
+assert(byId(auto.children, "auto_hint_min_band").mandatory == "Advanced")
+assert(byId(auto.children, "auto_hint_include_specialist").checked == true)
+assert(byId(auto.children, "auto_line_density").mandatory == "2 hints per line")
 local appearance = byId(definitions.children, "hint_appearance")
 assert(byId(appearance.children, "hint_font") and Navigation.option("hint_font", 3).value == "smallinfont")
 assert(byId(appearance.children, "hint_font_size") and Navigation.option("hint_font_size", 4).value == 20)
@@ -155,20 +161,21 @@ local no_metadata = Navigation.root({
     due = 0, waiting = 0, words = 0, has_document = true, dictionary = "en-en",
     overlay_enabled = 1, overlay_hints = 1, overlay_underline = 1,
     hint_position = 1, threshold = 3, mark_style = 1, reopen_known = 1,
-    auto_hints = 1, auto_density = 2, metadata_available = false,
+    auto_hints = 1, auto_hint_min_band = 5, word_labels_available = false,
 })
 local no_metadata_auto = byId(no_metadata[5].children, "auto")
-assert(no_metadata_auto.mandatory == "Metadata missing")
-local without_metadata = { dictionary = "en-en", metadata_available = false }
+assert(no_metadata_auto.mandatory == "Word labels unavailable")
+local without_metadata = { dictionary = "en-en", word_labels_available = false, overlay_hints = 1 }
 assert(not Navigation.wordwise_enabled(without_metadata, "auto_show"))
-assert(not Navigation.wordwise_enabled(without_metadata, "auto_hint_density"))
-assert(Navigation.wordwise_enabled(without_metadata, "show_hints"))
+assert(not Navigation.wordwise_enabled(without_metadata, "auto_hint_min_band"))
+assert(Navigation.wordwise_enabled(without_metadata, "show_hints"),
+    "Missing labels must not disable manual hints")
 
 local auto_off = Navigation.root({
     due = 0, waiting = 0, words = 0, has_document = true, dictionary = "en-en",
     overlay_enabled = 1, overlay_hints = 1, overlay_underline = 1,
     hint_position = 1, threshold = 3, mark_style = 1, reopen_known = 1,
-    auto_hints = 0, auto_density = 1, metadata_available = true,
+    auto_hints = 0, auto_hint_min_band = 5, word_labels_available = true,
 })
 assert(byId(auto_off[5].children, "auto").mandatory == "Off")
 local auto_off_show = byId(byId(auto_off[5].children, "auto").children, "auto_show")
@@ -176,8 +183,8 @@ assert(auto_off_show.checked == false)
 assert(byId(auto_off[5].children, "auto").mandatory == "Off")
 assert(Navigation.wordwise_group_state({
     overlay_enabled = 1, overlay_hints = 1, dictionary = "en-en",
-    auto_hints = 1, auto_density = 1,
-}, "auto") == "Rare academic words")
+    auto_hints = 1, auto_hint_min_band = 5, word_labels_available = true,
+}, "auto") == "Advanced")
 
 local row = Navigation.library_row({ label = "conundrum", lookup_count = 10, status = "known" })
 assert(row.text == "conundrum" and row.mandatory == "10 lookups · Known", row.mandatory)
