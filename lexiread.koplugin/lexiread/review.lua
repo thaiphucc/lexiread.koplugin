@@ -38,13 +38,13 @@ local function intervalLabel(card, rating, now)
     return T(_("%1d"), math.max(1, math.floor(delay / DAY + 0.5)))
 end
 
-local function answerFor(card)
-    local sections = { card.definition ~= "" and card.definition or _("No definition saved.") }
+local function answerFor(card, definition, source)
+    local sections = { definition ~= "" and definition or _("No definition saved.") }
     if card.excerpt and card.excerpt ~= "" then
         sections[#sections + 1] = _("Reading context") .. "\n" .. card.excerpt
     end
-    if card.dictionary and card.dictionary ~= "" then
-        sections[#sections + 1] = T(_("Dictionary: %1"), card.dictionary)
+    if source and source ~= "" then
+        sections[#sections + 1] = T(_("Dictionary: %1"), source)
     end
     return table.concat(sections, "\n\n")
 end
@@ -58,10 +58,12 @@ end
 function Session:showEmpty()
     local text
     local waiting = self.store:newCardsWaiting(os.time())
-    if not self.plugin:hintDictionary() then
-        text = _("No cards yet.\n\nChoose an English to English dictionary under Word Wise, then look up a word a few times.")
-    elseif self.store:cardCount() == 0 then
-        text = _("No cards yet.\n\nWords enter Review after you look them up several times and a dictionary definition is saved.")
+    if self.store:cardCount() == 0 then
+        if self.plugin:hintDictionary() or (self.plugin.reviewDictionary and self.plugin:reviewDictionary()) then
+            text = _("No cards yet.\n\nWords enter Review after you look them up several times and a dictionary definition is saved.")
+        else
+            text = _("No cards yet.\n\nChoose an English to English dictionary under Word Wise, then look up a word a few times.")
+        end
     elseif waiting > 0 then
         text = T(N_("Daily new-card limit reached.\n\n%1 new card is waiting. Reviews already scheduled will still appear when due.",
             "Daily new-card limit reached.\n\n%1 new cards are waiting. Reviews already scheduled will still appear when due.", waiting), waiting)
@@ -158,27 +160,24 @@ function Session:undo()
 end
 
 function Session:revalidate()
-    local kept, position = {}, self.position
-    local current = self.cards[self.position]
+    local kept = {}
+    local current, now = self.cards[self.position], os.time()
     for card_index, card in ipairs(self.cards) do
-        local fresh = card
-        if self.store.reviewCard then fresh = self.store:reviewCard(card.key) end
-        if fresh and fresh.dictionary == card.dictionary then
-            kept[#kept + 1] = fresh
-        elseif card == current then
-            position = #kept
+        if card_index < self.position then
+            kept[#kept + 1] = card
+        else
+            local fresh = self.store:reviewCard(card.key)
+            if fresh and fresh.dictionary == card.dictionary and fresh.due_at <= now then
+                kept[#kept + 1] = fresh
+            end
         end
     end
     self.cards = kept
-    if #kept == 0 then
-        self.position = 1
-        self.complete = false
+    local next_card = kept[self.position]
+    if not current or not next_card or current.key ~= next_card.key or current.reviews ~= next_card.reviews then
         self.revealed = false
-        self.last_grade = nil
-        return false
     end
-    self.position = math.max(1, math.min(position, #kept))
-    return self.cards[self.position] ~= nil
+    return next_card ~= nil
 end
 
 function Session:grade(card, rating)
@@ -242,9 +241,16 @@ function Session:showCard(revealed)
     buttons[#buttons + 1] = {{ text = _("Close"), callback = function() self:finish() end }}
 
     self.grade_after = revealed and time.now() + Review.GRADE_GUARD or nil
+    local answer
+    if revealed then
+        local preferred = self.plugin.reviewDictionary and self.plugin:reviewDictionary()
+        local fallback = self.plugin.defaultReviewDictionary and self.plugin:defaultReviewDictionary()
+        local definition, source = self.store:reviewEntry(card.key, preferred, fallback or card.dictionary)
+        answer = answerFor(card, definition or card.definition, source or card.dictionary)
+    end
     viewer = TextViewer:new{
         title = T(_("Review · %1 of %2"), self.position, #self.cards),
-        text = revealed and answerFor(card) or card.label,
+        text = answer or card.label,
         buttons_table = buttons,
         close_callback = function()
             if self.viewer == viewer then self:finish() end
@@ -273,14 +279,13 @@ function Review.show(plugin)
 end
 
 function Session:resume()
+    if not self.active then return end
     if self.complete then
         self:showComplete()
     elseif self:revalidate() then
         self:showCard(self.revealed == true)
-    elseif self.graded > 0 then
-        self:showComplete()
     else
-        self:showEmpty()
+        self:nextCard()
     end
 end
 

@@ -10,8 +10,8 @@ local Geom = require("ui/geometry")
 local ReaderUI = require("apps/reader/readerui")
 local UIManager = require("ui/uimanager")
 local logger = require("logger")
-
 local WORD = assert(os.getenv("LEXIREAD_REAL_BOOK_WORD"), "Set LEXIREAD_REAL_BOOK_WORD")
+assert(WORD:match("^[a-z]+$"), "Use a lowercase English word for the real-book probe")
 local DICTIONARY = os.getenv("LEXIREAD_NATIVE_PROBE_DICT") or "en-en"
 local screenshot_dir = os.getenv("LEXIREAD_NATIVE_SCREENSHOTS")
 
@@ -69,7 +69,7 @@ local function popupFor(ui, previous)
 end
 
 local function showFirstMatch(ui)
-    local results = ui.document:findAllText(WORD, true, 0, 5, false, 0x00FF)
+    local results = ui.document:findAllText("\\b" .. WORD .. "\\b", true, 0, 5, true, 0x00FF)
     local match = assert(results and results[1], "Word is missing from the real book: " .. WORD)
     ui.rolling:onGotoXPointer(match.start)
     UIManager:setDirty(ui.dialog, "ui")
@@ -109,7 +109,8 @@ local function run()
     pos.x, pos.y = pos.x + ui.view.state.offset.x, pos.y + ui.view.state.offset.y
     local previous = ui.dictionary.dict_window
     assert(ui.highlight:onHold(nil, { ges = "hold", pos = pos }), "The reader did not select the real-book word")
-    assert(ui.highlight.selected_text and ui.highlight.selected_text.text:lower():find(WORD, 1, true),
+    assert(ui.highlight.selected_text
+        and ui.dictionary:cleanSelection(ui.highlight.selected_text.text, false):lower() == WORD,
         "The reader selected a different word")
     ui.highlight:onHoldRelease()
     local popup = popupFor(ui, previous)

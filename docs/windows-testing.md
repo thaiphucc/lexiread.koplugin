@@ -2,6 +2,19 @@
 
 The test host uses the Linux KOReader 2026.07.1 release through WSLg. The dedicated WSL2 distribution is named **LexiRead-Test**. Test profiles are stored under **~/lexiread-test/profiles** inside that distribution. Each profile has separate books, settings and a database.
 
+## Open the emulator on the configured Windows host
+
+Run the following from this repository in PowerShell. KOReader opens *Alice’s Adventures in Wonderland* from Project Gutenberg in its own window.
+
+~~~powershell
+python tools/fetch_test_books.py
+wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.sh launch stock alice
+~~~
+
+Hold the left mouse button over **curious**, **garden**, or **creature** to look it up. After it reaches the threshold, move away from the dictionary popup and check the Word Wise hint or mark. Open **Tools → More tools → LexiRead** for the book’s lookups, review, and settings.
+
+Replace **stock** with **zenos** or **simpleui** to switch UI profiles. Replace **alice** with **sherlock** for another real book or with **first** for a small fixture. The two Gutenberg books share the selected UI's real-book profile, separate from fixture books. Close one KOReader window before relaunching the same profile.
+
 ## Setup and run
 
 Extract the verified KOReader Linux x86-64 tarball into **~/lexiread-test/install**. WSLg requires an X11-capable graphical session. The testing script invokes the bundled reader from **install/lib/koreader**. [Release assets and checksums](https://github.com/koreader/koreader/releases/expanded_assets/v2026.07.1)

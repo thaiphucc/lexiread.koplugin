@@ -48,7 +48,7 @@ Shorter Oxford and Longman were not used. No lawful free download of those comme
 | --- | --- | --- | --- |
 | LexiRead Test English | A difficult problem. | Apparently true or intended. | Present almost everywhere. |
 | LexiRead Test HTML | A difficult problem. | Apparently true or intended. | Present almost everywhere. |
-| GNU GCIDE Test | A kind of riddle… | In an ostensible manner… | Existing or being everywhere… |
+| GNU GCIDE Test | A question to which only a conjectural answer can be made. | In an ostensible manner… | Existing or being everywhere… |
 | Princeton WordNet Test | a difficult problem | from appearances alone | being present everywhere at once |
 | en-en | A difficult question or riddle… | from appearances alone | being present everywhere at once |
 
@@ -61,7 +61,7 @@ Shorter Oxford and Longman were not used. No lawful free download of those comme
 - Treat HTML `div`, `p`, `li`, `dd` and `dt` boundaries and `br` as line breaks; strip tags and decode the entities supported by KOReader.
 - Ignore bracketed etymology spans that span lines, but keep inline `[syn: ...]` blocks from WordNet-style entries.
 - Do not claim a frequency ranking. The first gloss is the first usable sense in the selected source, which may be archaic for GCIDE.
-- The cached card definition and the hint are the same first gloss. The stored hint is capped at 72 characters; the card keeps the full gloss up to 1600 bytes. The native popup retains every sense and example.
+- Review displays the full saved StarDict entry, including its senses and examples. It prefers the dictionary selected under Word Wise, then KOReader's first enabled dictionary. The inline view uses a complete gloss or clause up to 72 bytes. If an old card only has a short definition, a new lookup or **Build hints from earlier lookups** can fill in the full entry.
 - The overlay paints the complete hint only if it fits at one of the supported font sizes. It never truncates a hint on the page; the word mark may remain when no complete hint fits.
 
 ## Native evidence

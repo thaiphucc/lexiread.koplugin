@@ -7,9 +7,11 @@ local rows = JSON.decode(input:read("*all"))
 input:close()
 assert(rows and rows[1], "StarDict did not return an exact match for " .. target)
 local definition, hint = Definitions.find(rows, source, target)
-assert(definition and hint and #hint > 0, "no usable definition from " .. source)
-assert(not hint:find("[<>]"), "the hint retained raw markup")
-assert(not hint:find("[\r\n]"), "the hint spans more than one line")
+assert(definition and #definition > 0, "no usable definition from " .. source .. " for " .. target)
+if hint then
+    assert(not hint:find("[<>]"), "the hint retained raw markup")
+    assert(not hint:find("[\r\n]"), "the hint spans more than one line")
+end
 
 local expected = {
     ["LexiRead Test English"] = {
@@ -23,7 +25,7 @@ local expected = {
         ubiquitous = "Present almost everywhere.",
     },
     ["GNU GCIDE Test"] = {
-        conundrum = "A kind of riddle",
+        conundrum = "A question to which only a conjectural answer can be made.",
         ostensibly = "In an ostensible manner",
         ubiquitous = "Existing or being everywhere",
     },
@@ -40,6 +42,6 @@ local expected = {
 }
 local wanted = expected[source] and expected[source][target]
 if wanted then
-    assert(hint:find(wanted, 1, true), source .. " / " .. target .. " hint: " .. hint)
+    assert(hint and hint:find(wanted, 1, true), source .. " / " .. target .. " hint: " .. tostring(hint))
 end
-print(source .. " / " .. target .. ": " .. hint)
+print(source .. " / " .. target .. ": " .. (hint or "(Review only) " .. definition))

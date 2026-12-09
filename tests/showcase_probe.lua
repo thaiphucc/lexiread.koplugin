@@ -124,6 +124,7 @@ local function runEmpty(ui, plugin)
     screenshot("05-this-book-empty")
     closeTop()
 
+    plugin:changeSetting("hint_dictionary", "")
     require("lexiread/review").show(plugin)
     waitFor("Review", 5, function()
         local widget = top()

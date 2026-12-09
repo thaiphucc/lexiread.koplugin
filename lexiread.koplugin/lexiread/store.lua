@@ -127,18 +127,21 @@ function Store.open(sqlite, path, now)
         self.conn:exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 250;")
         self:transaction(function()
             local version = tonumber(self.conn:rowexec("PRAGMA user_version;"))
-            if version == 2 then return end
-            if version == 0 then
-                self.conn:exec(SCHEMA_V1)
-                self:write("INSERT INTO settings VALUES ('installed_at', ?);", now)
-            elseif version == 1 then
-                self.conn:exec("DROP TRIGGER update_word_stats;")
-            else
+            if version == 3 then return end
+            if version ~= 0 and version ~= 1 and version ~= 2 then
                 error("Unsupported LexiRead database schema: " .. tostring(version))
             end
-            self.conn:exec(MIGRATE_V2)
-            self:write(UPDATE_STATS)
-            self.conn:exec("PRAGMA user_version = 2;")
+            if version < 2 then
+                if version == 0 then
+                    self.conn:exec(SCHEMA_V1)
+                    self:write("INSERT INTO settings VALUES ('installed_at', ?);", now)
+                else
+                    self.conn:exec("DROP TRIGGER update_word_stats;")
+                end
+                self.conn:exec(MIGRATE_V2)
+                self:write(UPDATE_STATS)
+            end
+            self.conn:exec("ALTER TABLE definitions ADD COLUMN entry TEXT; PRAGMA user_version = 3;")
         end)
     end)
     if not ok then
@@ -276,12 +279,21 @@ function Store:latestExcerpt(key)
     return row and row.excerpt
 end
 
-function Store:saveDefinition(key, dictionary, definition, hint)
+function Store:saveDefinition(key, dictionary, definition, hint, entry)
     if dictionary == "" or definition == "" then return end
-    self:write([[INSERT INTO definitions (word_key, dictionary, definition, hint)
-        SELECT key, ?, ?, ? FROM words WHERE key = ?
-        ON CONFLICT (word_key, dictionary) DO UPDATE SET definition = excluded.definition, hint = excluded.hint;]],
-        dictionary, definition, hint or "", key)
+    self:write([[INSERT INTO definitions (word_key, dictionary, definition, hint, entry)
+        SELECT key, ?, ?, ?, ? FROM words WHERE key = ?
+        ON CONFLICT (word_key, dictionary) DO UPDATE SET definition = excluded.definition,
+            hint = excluded.hint, entry = COALESCE(excluded.entry, definitions.entry);]],
+        dictionary, definition, hint or "", entry, key)
+end
+
+function Store:reviewEntry(key, preferred, fallback)
+    local row = self:query([[SELECT entry, dictionary FROM definitions
+        WHERE word_key = ? AND entry <> ''
+        ORDER BY CASE dictionary WHEN ? THEN 0 WHEN ? THEN 1 ELSE 2 END, dictionary LIMIT 1;]],
+        key, preferred or "", fallback or "")[1]
+    if row then return row.entry, row.dictionary end
 end
 
 -- A page's cursor depends on the last key, even when a dictionary had no
@@ -290,7 +302,8 @@ function Store:missingDefinitions(dictionary, threshold, limit, after_key)
     if not dictionary or dictionary == "" or limit <= 0 then return {} end
     local rows = self:query([[SELECT key, label FROM words
         WHERE status = 'tracked' AND lookup_count >= ? AND key > ?
-          AND NOT EXISTS (SELECT 1 FROM definitions WHERE word_key = words.key AND dictionary = ?)
+          AND NOT EXISTS (SELECT 1 FROM definitions
+                          WHERE word_key = words.key AND dictionary = ? AND entry <> '')
         ORDER BY key LIMIT ?;]], threshold, after_key or "", dictionary, limit + 1)
     if #rows <= limit then return rows end
     rows[limit + 1] = nil

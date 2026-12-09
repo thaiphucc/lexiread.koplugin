@@ -75,12 +75,29 @@ end
 
 do
     local rows = {{
+        dict = "GCIDE Test", word = "conundrum",
+        definition = "1. A kind of riddle based upon some fanciful or fantastic\n"
+            .. "      resemblance between things quite unlike; a puzzling\n"
+            .. "      question, of which the answer is or involves a pun.\n"
+            .. "      [1913 Webster]\n\n"
+            .. "      Or pun ambiguous, or conundrum quaint. --J. Philips.\n"
+            .. "      [1913 Webster]\n\n"
+            .. "2. A question to which only a conjectural answer can be made.",
+    }}
+    local definition, hint = find(rows, "GCIDE Test", "conundrum")
+    assert(hint == "A question to which only a conjectural answer can be made.", hint)
+    assert(definition == hint)
+end
+
+do
+    local rows = {{
         dict = "English", word = "conundrum",
         definition = "<b>conundrum</b><br/>1. A difficult problem.<br/>2. A riddle.",
     }}
-    local definition, hint = find(rows, "English", "conundrum")
+    local definition, hint, entry = find(rows, "English", "conundrum")
     assert(hint == "A difficult problem.", hint)
     assert(definition == "A difficult problem.", definition)
+    assert(entry:find("2. A riddle.", 1, true), "The full entry retains the additional sense")
 end
 
 do
@@ -127,7 +144,12 @@ assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = "ar
     "An identical headword and gloss must not become a hint")
 assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = "argument: a reason given in proof or rebuttal" } }, "Shorter Oxford", "argument"),
     "A repeated headword with punctuation must not become a hint")
-assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = string.rep("a very long dictionary line ", 12) } }, "Shorter Oxford", "argument"),
-    "A truncated long dictionary line must not become a hint")
+do
+    local text = "An informal exchange of thoughts and feelings by spoken words between people."
+    local definition, hint, entry = find({ { dict = "English", word = "conversation", definition = text } }, "English", "conversation")
+    assert(definition == text, "A long complete definition must be available for Review")
+    assert(not hint, "A truncated long dictionary line must not become a hint")
+    assert(entry == text)
+end
 
 print("Definition tests passed")

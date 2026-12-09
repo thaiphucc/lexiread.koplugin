@@ -22,7 +22,7 @@ def package(destination: Path) -> Path:
     with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
         for name, path in entries:
             data = path.read_bytes()
-            if path.suffix == ".lua" or path.name == "LICENSE":
+            if path.suffix in {".lua", ".md", ".txt"} or path.name == "LICENSE":
                 # The release is built on Linux but maintained on Windows.
                 # Normalize text bytes so both produce the same archive.
                 data = data.replace(b"\r\n", b"\n")

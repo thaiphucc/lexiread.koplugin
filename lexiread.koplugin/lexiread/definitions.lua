@@ -24,20 +24,26 @@ end
 local MAX_HINT = 72
 local MIN_CLAUSE = 24
 
-local function conciseHint(text, word)
+local function validDefinition(text, word)
     if not text or text == "" then return end
     text = Words.clean(text)
-    local key = Words.key(text)
     local wanted = Words.key(word)
-    if key == "" or key == wanted then return end
+    if text == "" or wanted == "" then return end
     -- A dictionary line that is only the headword plus punctuation, or that
     -- starts with the headword followed by a colon, is an entry heading, not
     -- a definition.
-    if key:sub(1, #wanted) == wanted then
-        local rest = key:sub(#wanted + 1)
+    local comparable = text:gsub("’", "'")
+    if Words.key(comparable:sub(1, #wanted)) == wanted then
+        local rest = comparable:sub(#wanted + 1)
         if rest == "" or rest:match("^[%s%p]") then return end
     end
     if text:find("%.%.%.$") or text:find("…$") then return end
+    return text
+end
+
+local function conciseHint(text, word)
+    text = validDefinition(text, word)
+    if not text then return end
     if #text <= MAX_HINT then return text end
     -- Long entries can yield a useful leading clause. Only accept a complete
     -- clause; never paint a truncated fragment or an automatic ellipsis.
@@ -61,6 +67,12 @@ local function plain(text)
             return break_on[tag:lower()] and "\n" or ""
         end):gsub("<[^>]*>", "")
     return util.htmlEntitiesToUtf8(text)
+end
+
+local function fullEntry(text)
+    return (plain(text):gsub("%z", ""):gsub("\r\n?", "\n")
+        :gsub("[ \t]+\n", "\n"):gsub("\n[ \t]*\n\n+", "\n\n")
+        :gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
 local function bracketDelta(line)
@@ -105,6 +117,14 @@ local function stripPreamble(line)
 end
 
 local function gloss(line, word)
+    -- GCIDE often follows a sense with a standalone literary quotation or
+    -- author credit. Leave those out when choosing a definition to cache.
+    if line:match("^%-%-") then return end
+    local attributed = line:match("^(.-[%.!?])%s+%-%-%s*%u")
+    if attributed then
+        if not line:match("^%d+[%.%):]") then return end
+        line = attributed
+    end
     local text = stripPreamble(line)
     if text == "" or text:match("^[“\"]") then return end
     if text:match("^/.-/$") or text:match("^%[.-%]$") then return end
@@ -174,7 +194,7 @@ local function linesFor(text, word)
     local depth = 0
     local current = ""
     for raw in text:gmatch("[^\r\n]+") do
-        local line = Words.clean(raw)
+        local line = Words.clean(raw):gsub("([%.!?])%s+%-%-%s*{[^}]*}.*$", "%1")
         if line ~= "" then
             local delta = bracketDelta(line)
             if depth > 0 then
@@ -215,18 +235,28 @@ function Definitions.find(results, source, word)
         if a.score ~= b.score then return a.score > b.score end
         return a.index < b.index
     end)
+    local entries, seen, definition, hint = {}, {}
     for candidate_index, candidate in ipairs(candidates) do
-        local lines = linesFor(plain(candidate.result.definition), word)
-        for line_index, line in ipairs(lines) do
-            local definition = gloss(line, word)
-            local hint = conciseHint(definition, word)
-            if hint then
-                -- The first usable gloss is the card answer. The native popup
-                -- still owns the complete entry with every sense and example.
-                return definition, hint
+        if candidate.score ~= candidates[1].score then break end
+        local entry = fullEntry(candidate.result.definition)
+        if (entry:find("\n", 1, true) or validDefinition(entry, word)) and not seen[entry] then
+            seen[entry] = true
+            entries[#entries + 1] = entry
+            if not hint then
+                for _, line in ipairs(linesFor(entry, word)) do
+                    local candidate_gloss = validDefinition(gloss(line, word), word)
+                    if candidate_gloss then
+                        hint = conciseHint(candidate_gloss, word)
+                        if hint or not definition then definition = shorten(candidate_gloss, 1600) end
+                        if hint then break end
+                    end
+                end
             end
         end
     end
+    if #entries == 0 then return end
+    local full_definition = table.concat(entries, "\n\n")
+    return definition or shorten(full_definition, 1600), hint, full_definition
 end
 
 return Definitions

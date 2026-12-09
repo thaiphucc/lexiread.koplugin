@@ -14,7 +14,7 @@ Branch: `ux/reading-first-v0.5`
 ## Package
 
 - `lexiread.koplugin.zip`: 30 entries.
-- SHA-256: `e8197707588b44b28bfda50d6af470fb27529558c69d1bd32b1b5d5a93e4070e`.
+- SHA-256 after the WSLg follow-up fixes: `53f0a989080cf5683bbcb56ed43d06bd5523cf573f2f65087421895f0d8a13b0`.
 - Bundled glossary: 29,595 entries, SHA-256 `63a2e02cf063414b05383464f0f28dc399239d90d33ef796f04643963e56b0bb`.
 - SQLite `integrity_check`: `ok`.
 - The glossary includes concise entries for `argument`, `bank`, `review`, `light`, `set`, `word`, `abandon`, and `profiteer`.
@@ -31,6 +31,12 @@ The requested `openai-codex/gpt-6.2-sol-high` model was unavailable. The user-ap
 - wrapped dictionary continuation lines;
 - async updater network transfers;
 - cached invalid-hint rejection and real Jump Back probe selection.
+
+## WSLg follow-up
+
+- Re-downloaded the pinned edition of *Alice’s Adventures in Wonderland* from Project Gutenberg and verified its SHA-256. Native reading probes opened the book and exercised lookup, word marks and tap targets on separate words.
+- The Alice and Sherlock Holmes dictionary matrix passed 69 checks across en-en, GNU GCIDE and Princeton WordNet, including inflected forms.
+- The native stock, ZenOS 4.4.0, ZenOS 4.4.1 and SimpleUI probes covered the full dictionary entry in Review and Undo after returning from the daily new-card limit. SQLite tests preserved an existing review schedule across database migration.
 
 ## Limits
 

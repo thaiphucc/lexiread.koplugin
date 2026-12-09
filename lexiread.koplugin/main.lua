@@ -169,14 +169,20 @@ end
 function LexiRead:cacheDefinition(word, results)
     if not results or not results[1] then return end
     self:run(function()
-        local source = self:hintDictionary()
+        local source = self:reviewDictionary()
         if not source then return end
         local key = Words.key(word)
         if key == "" then return end
-        local definition, hint = Definitions.find(results, source, word)
         local store = self:database()
-        if definition and store:getWord(key) then
-            store:saveDefinition(key, source, definition, hint)
+        if not store:getWord(key) then return end
+        local definition, hint, entry = Definitions.find(results, source, word)
+        local fallback = self:defaultReviewDictionary()
+        if not definition and fallback and fallback ~= source then
+            source = fallback
+            definition, hint, entry = Definitions.find(results, source, word)
+        end
+        if definition then
+            store:saveDefinition(key, source, definition, hint, entry)
             self:updateMark(key)
             self:createCards(key)
         end
@@ -196,6 +202,17 @@ function LexiRead:hintDictionary()
     for name_index, name in ipairs(self.dictionary.enabled_dict_names or {}) do
         if name == source then return source end
     end
+end
+
+function LexiRead:defaultReviewDictionary()
+    local dictionary = self.dictionary or self.ui and self.ui.dictionary
+    return dictionary and dictionary.enabled_dict_names and dictionary.enabled_dict_names[1]
+end
+
+function LexiRead:reviewDictionary()
+    local source = self:hintDictionary()
+    if source and source ~= Hints.SOURCE then return source end
+    return self:defaultReviewDictionary()
 end
 
 function LexiRead:hintFor(key)
@@ -235,9 +252,14 @@ end
 function LexiRead:createCards(key)
     local store = self:database()
     local source = self:hintDictionary()
-    if not source then return end
+    local dictionary = self:reviewDictionary()
+    if not source and not dictionary then return end
     if source == Hints.SOURCE then self:saveBundledDefinitions(key) end
-    store:createEligibleCards(store:getSetting("lookup_threshold") or 3, source, os.time(), key)
+    local threshold, now = store:getSetting("lookup_threshold") or 3, os.time()
+    if dictionary then store:createEligibleCards(threshold, dictionary, now, key) end
+    if source and source ~= dictionary then store:createEligibleCards(threshold, source, now, key) end
+    local fallback = self:defaultReviewDictionary()
+    if fallback and fallback ~= dictionary then store:createEligibleCards(threshold, fallback, now, key) end
 end
 
 function LexiRead:prepareDefinitions()
@@ -245,8 +267,8 @@ function LexiRead:prepareDefinitions()
     -- also persists bundled hints before the native-dictionary batch path.
     self:createCards()
     if not self.dictionary or not self.dictionary.rawSdcv or self.definition_job then return end
-    local source = self:hintDictionary()
-    if not source or source == Hints.SOURCE then return end
+    local source = self:reviewDictionary()
+    if not source then return end
     local store = self:database()
     local threshold = store:getSetting("lookup_threshold") or 3
     local cursor = ""
@@ -256,7 +278,7 @@ function LexiRead:prepareDefinitions()
         if self.definition_job ~= token then return end
         Trapper:wrap(function()
             local next_cursor = self:run(function()
-                if self:hintDictionary() ~= source then return end
+                if self:reviewDictionary() ~= source then return end
                 local rows, following = store:missingDefinitions(source, threshold, DICTIONARY_BATCH, cursor)
                 if #rows == 0 then return end
                 local words = {}
@@ -265,8 +287,8 @@ function LexiRead:prepareDefinitions()
                 if cancelled or not results or self.definition_job ~= token then return end
                 store:transaction(function()
                     for index, row in ipairs(rows) do
-                        local definition, hint = Definitions.find(results[index], source, row.key)
-                        if definition then store:saveDefinition(row.key, source, definition, hint) end
+                        local definition, hint, entry = Definitions.find(results[index], source, row.key)
+                        if definition then store:saveDefinition(row.key, source, definition, hint, entry) end
                     end
                 end)
                 return following

@@ -38,6 +38,7 @@ end
 
 local function pluginFor(store, source)
     local notices = {}
+    if not store.reviewEntry then store.reviewEntry = function() end end
     if not store.reviewCard then
         store.reviewCard = function(_, key)
             if rawget(store, "reject_review_cards") then return nil end
@@ -59,6 +60,25 @@ local function pluginFor(store, source)
         run = function(_, action) return action() end,
     }
     return plugin, notices
+end
+
+do
+    local item = card(1)
+    local entry = "1. The first full definition.\n\n2. A second sense with an example."
+    local store = {
+        dueCards = function() return { item } end,
+        reviewEntry = function(_, key, preferred, original)
+            assert(key == item.key and preferred == "Preferred dictionary" and original == item.dictionary)
+            return entry, preferred
+        end,
+    }
+    local plugin = pluginFor(store, "lexiread-hints")
+    plugin.reviewDictionary = function() return "Preferred dictionary" end
+    Review.show(plugin)
+    assert(button(UI.shown, "Show meaning")).callback()
+    assert(UI.shown.text:find(entry, 1, true), "Review must present all saved senses from the preferred dictionary")
+    assert(UI.shown.text:find("Dictionary: Preferred dictionary", 1, true))
+    assert(item.dictionary == "en-en" and item.reviews == 0, "Revealing a different source must not mutate the card")
 end
 
 do
@@ -155,6 +175,10 @@ do
     assert(UI.shown.title == "Review", UI.shown.title)
     assert(UI.shown.text:find("Daily new-card limit", 1, true), UI.shown.text)
     assert(UI.shown.text:find("4 new cards", 1, true), UI.shown.text)
+    local back = assert(button(UI.shown, "Back to LexiRead"))
+    back.callback()
+    Review.show(plugin)
+    assert(UI.shown.text:find("Daily new-card limit", 1, true), "Back must preserve the daily-limit state")
     local undo = assert(button(UI.shown, "Undo last grade"), "The daily-limit state must allow Undo")
     undo.callback()
     assert(UI.shown.title == "Review · 1 of 1", UI.shown.title)
@@ -211,6 +235,16 @@ do
 end
 
 do
+    local store = {
+        dueCards = function() return {} end,
+        cardCount = function() return 3 end,
+        newCardsWaiting = function() return 0 end,
+    }
+    Review.show(pluginFor(store, nil))
+    assert(UI.shown.text:find("No cards are due", 1, true), "Scheduled cards still exist without a selected source")
+end
+
+do
     local current = card(1)
     local store = {
         current_card = current,
@@ -236,6 +270,26 @@ do
     assert(UI.shown.text:find("No cards", 1, true), UI.shown.text)
     assert(session.active, "Back still preserves a valid session")
     assert(menu_opened == 1)
+end
+
+do
+    local first, second = card(1), card(2)
+    second.label = "next question"
+    local store = {
+        dueCards = function() return { first, second } end,
+        cardCount = function() return 2 end,
+        newCardsWaiting = function() return 0 end,
+        reviewCard = function(_, key)
+            if key == second.key then return second end
+        end,
+    }
+    local plugin = pluginFor(store, "en-en")
+    Review.show(plugin)
+    assert(button(UI.shown, "Show meaning")).callback()
+    assert(button(UI.shown, "Back to LexiRead")).callback()
+    Review.show(plugin)
+    assert(UI.shown.text == second.label, "A replacement card must start on the question")
+    assert(button(UI.shown, "Show meaning"))
 end
 
 do
@@ -278,6 +332,7 @@ do
     assert(plugin.review_session == nil, "Native dismissal must end the review session")
     assert(not native.active)
     assert(native:resume() == nil, "A native-dismissed Review session must stay closed")
+    assert(UI.shown == nil, "Resuming an inactive session must not recreate its viewer")
 end
 
 for name, module in pairs(saved) do package.loaded[name] = module end

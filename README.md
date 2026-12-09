@@ -14,7 +14,7 @@ Release **v0.5.0** is a preview for KOReader 2026.07.1.
 - **A word profile with context.** The dictionary popup opens a one-sheet profile with a saved definition, recent reading context, status, counts, and grouped history. Jump Back returns to the book and locator for a selected lookup.
 - **Known and hidden states.** Mark a word as known or hide it from reading help and Review. A later deliberate lookup can resume help, depending on your setting.
 - **My words.** Search, filter and sort the vocabulary library by status, recency, count or alphabet.
-- **Review.** Eligible words become recognition cards when a local definition exists. FSRS-6 schedules due dates, and each grade button previews the next interval. The default introduction limit is 20 new cards per day.
+- **Review.** Eligible words become recognition cards when a local definition exists. Reveal shows the full saved entry from the selected dictionary or KOReader’s first enabled dictionary when available. FSRS-6 schedules due dates, and each grade button previews the next interval. The default introduction limit is 20 new cards per day.
 - **This book.** A read-only report shows lookup totals, distinct words, repeated words, chapter activity and lookups after a word was marked known.
 - **Updates without a cable.** About and updates checks the official GitHub release, shows the release notes, downloads and verifies the ZIP, and asks before restarting KOReader.
 

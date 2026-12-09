@@ -197,12 +197,20 @@ if [[ "$companion" == zenos && -n "${LEXIREAD_ZENOS_ZIP:-}" ]]; then
     companion_zip="$LEXIREAD_ZENOS_ZIP"
 fi
 
-if [[ "$book" != first && "$book" != second ]]; then
-    printf 'Choose first or second EPUB.\n' >&2
+case "$book" in
+    first|second) book_source="$fixtures/$book.epub" ;;
+    alice|sherlock) book_source="$root/.lexiread-local/books/$book.epub" ;;
+    *) printf 'Choose first, second, alice, or sherlock.\n' >&2; exit 2 ;;
+esac
+if [[ ! -f "$book_source" ]]; then
+    printf 'Missing %s. Generate the fixtures or run python tools/fetch_test_books.py.\n' "$book_source" >&2
     exit 2
 fi
 
 export KO_HOME="$HOME/lexiread-test/profiles/$profile"
+if [[ "$action" == launch && ( "$book" == alice || "$book" == sherlock ) ]]; then
+    KO_HOME="$HOME/lexiread-test/profiles/$profile-real-books"
+fi
 if [[ "$action" == probe ]]; then
     mkdir -p "$HOME/lexiread-test/profiles"
     KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/$profile-probe.XXXXXXXX")"
@@ -238,6 +246,9 @@ if [[ "${dictionary_name:-}" == "en-en" || "$action" == launch ]] \
     cp -a "$root/.lexiread-local/dicts/en-en/en-en" "$KO_HOME/data/dict/en-en"
 fi
 cp "$fixtures/"*.epub "$KO_HOME/books/"
+if [[ "$book" == alice || "$book" == sherlock ]]; then
+    cp "$book_source" "$KO_HOME/books/"
+fi
 plugin_source="${LEXIREAD_PLUGIN_SOURCE:-$root/lexiread.koplugin}"
 cp -a "$plugin_source" "$KO_HOME/plugins/"
 if [[ -n "$companion" && ! -d "$KO_HOME/plugins/$companion.koplugin" ]]; then
