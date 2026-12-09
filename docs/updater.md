@@ -98,14 +98,13 @@ The UI distinguishes checking, up to date, update available, downloading, verify
 - Automatic checking is optional and disabled by default; there is no continuous polling.
 - A plugin release must include both assets before the updater can install it. Older releases without the checksum asset are still reported as current, but cannot be installed through this updater.
 
-## Tests
+## Verification
 
-- `tests/updater_version.lua`: semantic version parsing, numeric comparison, and invalid versions.
-- `tests/updater_release.lua`: current/newer/older releases, draft/prerelease rejection, missing assets, untrusted URLs, malformed JSON.
-- `tests/updater_net.lua`: HTTPS, ETag headers, LuaSocket response shape, timeouts, rate limits, offline failure, and download sink.
-- `tests/updater_package.lua`: archive root, required files, path traversal, duplicates, unsupported types, version mismatch, and checksum verification.
-- `tests/updater_install.lua`: path resolution, successful replacement, failed replacement rollback, and SQLite `VACUUM INTO` backup.
-- `tests/updater_ui.lua` covers the About menu, online and offline checks, cancellation, the automatic-check interval, pending-update cleanup, and the verified-install path.
-- `tests/updater_install.lua`: successful replacement, second-rename failure rollback, rollback failure, and SQLite `VACUUM INTO` backup.
+The development harness covers semantic version comparison, release
+filtering, HTTPS and ETag behavior, rate limits, offline failures, archive
+path and type checks, checksum verification, extraction, installation,
+rollback, and database preservation. Native checks cover the normal reading
+workflow with the updater loaded and the About and updates menu. They do not
+download a public update.
 
-The native matrix runs the normal reading workflow with the updater code loaded and checks the About and updates menu. It does not download an update.
+The development harness is not included in the public source distribution.

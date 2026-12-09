@@ -5,7 +5,7 @@ close to the page, remembers where you met each word, and schedules offline
 reviews when you want them. Your vocabulary and reading history stay on your
 device.
 
-Release **v0.6.0** for KOReader 2026.07.1.
+Release **v0.6.1** for KOReader 2026.07.1.
 
 <p align="center">
   <img src="docs/showcase/word-wise.png" alt="Word Wise hint for melancholy in Alice's Adventures in Wonderland" width="420">
@@ -127,8 +127,8 @@ polling.
   selection uses a separate label index of **32,968 Longman headwords** and
   **83,294 forms**. It contains no Longman definitions, examples, audio, or
   images.
-- If a word or gloss is missing, LexiRead shows no hint rather than a truncated
-  or circular definition.
+- If a word or gloss is missing or circular, LexiRead shows no hint rather than
+  a definition that only repeats the word's own base form.
 - A hint is shown only when it fits on the page; the layout never truncates it.
 - Physical E Ink contrast, ghosting, touch accuracy, and battery behavior still
   require device testing. Current verification uses KOReader's desktop runtime.

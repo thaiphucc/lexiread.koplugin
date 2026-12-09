@@ -13,9 +13,12 @@ upstream project and the thaiphucc fork snapshot. Its builder describes:
 - short glosses written for the Word Wise project; and
 - frequency-derived difficulty bands produced at build time.
 
-Batches 01 through 06 add 7,760 entries and make 207 repair decisions covering 129 distinct seed words, including
+Batches 01 through 08 add 7,760 entries and make 216 repair decisions covering
 derivational and exact-word circular definitions, part-of-speech errors,
 truncated quotations, and expansion candidates that used only a base form.
+Batch 07 repaired four manner-frame glosses and batch 08 repaired five
+act-of/condition-frame glosses. The runtime also rejects a circular gloss if
+one is encountered in a stale database.
 The catalog expansion uses Open English WordNet 2025, English Wiktionary via
 Kaikki (dump dated 2026-10-01), the preserved research lexicon, and original
 LexiRead paraphrases. Each decision records open-source references and/or an

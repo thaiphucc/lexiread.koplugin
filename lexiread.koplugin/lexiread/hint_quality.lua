@@ -4,7 +4,7 @@ local DERIVATIONAL_SUFFIXES = {
     "ization", "isation", "ability", "ibility", "iveness", "fulness",
     "ousness", "ational", "ically", "ication", "enness", "iness",
     "liness", "ation", "ition", "ingly", "edly", "ness", "ment",
-    "tion", "sion", "ship", "hood", "ward", "wise", "like", "ling",
+    "tion", "sion", "ion", "ship", "hood", "ward", "wise", "like", "ling",
     "most", "ously", "ively", "ative", "less", "able", "ible", "ance",
     "ence", "ancy", "ency", "ally", "ably", "ibly", "ical", "ious",
     "eous", "ism", "ist", "let", "ette", "ing", "ed", "es", "ly",
@@ -76,6 +76,10 @@ local function lemmaCandidates(word)
                     or suffix == "ation" or suffix == "ition" then
                     variants[#variants + 1] = base .. "e"
                     variants[#variants + 1] = base .. "ing"
+                    if suffix == "ation" then
+                        -- distribution -> distributing, not only distribute.
+                        variants[#variants + 1] = base .. "ing"
+                    end
                 elseif suffix == "ability" or suffix == "ibility" then
                     variants[#variants + 1] = base .. (suffix == "ability" and "able" or "ible")
                 elseif suffix == "iness" or suffix == "liness" then

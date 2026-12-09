@@ -1,6 +1,7 @@
 local DataStorage = require("datastorage")
 local SQ3 = require("lua-ljsqlite3/init")
 local logger = require("logger")
+local HintQuality = require("lexiread/hint_quality")
 
 local Hints = {}
 Hints.SOURCE = "lexiread-hints"
@@ -43,6 +44,9 @@ function Hints.lookup(word)
     end)
     local result
     if ok and rows then result = rows[1] end
+    if result and HintQuality.code(key, result) then
+        result = nil
+    end
     if count >= MAX_CACHE then cache = {}; count = 0 end
     cache[key] = result or false
     count = count + 1

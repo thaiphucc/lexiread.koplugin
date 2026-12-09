@@ -197,6 +197,13 @@ function LexiRead:cacheDefinition(word, results)
     end)
 end
 
+function LexiRead:hintDictionaryLabel()
+    local source = self:hintDictionary()
+    if not source then return _("Choose") end
+    if source == Hints.SOURCE then return _("LexiRead glossary (built in)") end
+    return source
+end
+
 function LexiRead:hintDictionary()
     local source = self:database():getSetting("hint_dictionary")
     if source == nil then
@@ -486,18 +493,25 @@ end
 function LexiRead:updateMark(key, redraw)
     if not self.overlay or not self.overlay.enabled then return end
     local row = self:database():getWord(key)
+    local auto_changed = false
     if self.overlay.auto_disabled then
-        if row and row.status ~= "tracked" then
-            self.overlay.auto_disabled[key] = true
-        else
-            self.overlay.auto_disabled[key] = nil
+        local disabled = row and row.status ~= "tracked" or nil
+        if self.overlay.auto_disabled[key] ~= disabled then
+            self.overlay.auto_disabled[key] = disabled
+            auto_changed = true
         end
     end
     local marker
     if row and row.status == "tracked" and row.lookup_count >= self.threshold then
         marker = self:hintFor(key) or true
     end
-    if self.overlay.eligible[key] == marker then return end
+    if self.overlay.eligible[key] == marker then
+        if auto_changed then
+            self.overlay:resetLayout()
+            if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
+        end
+        return
+    end
     self.overlay.eligible[key] = marker
     self.overlay:resetLayout()
     if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
@@ -868,7 +882,7 @@ function LexiRead:wordwiseMenu(rows)
             item = {
                 text = row.text,
                 text_func = function()
-                    return Navigation.menu_text({ text = row.text, mandatory = self:hintDictionary() or _("Choose") })
+                    return Navigation.menu_text({ text = row.text, mandatory = self:hintDictionaryLabel() })
                 end,
                 sub_item_table_func = function() return self:dictionaryMenu() end,
             }
