@@ -187,7 +187,7 @@ assert(overlay_state.automatic and overlay_state.automatic.lookup("analysis"),
 assert(plugin:hintFor("argument") == bundled_hint)
 hint_setting = "en-en"
 dictionary_hint = nil
-settings.auto_hint_density = 3
+settings.auto_hint_level = 4
 plugin.auto_hints = nil
 assert(plugin:buildAutoHints(), "Automatic hints must build with another definition source")
 local fallback = assert(plugin:autoHintFor("analysis"),
@@ -195,7 +195,7 @@ local fallback = assert(plugin:autoHintFor("analysis"),
 assert(fallback ~= "", "An eligible word must have a concise hint")
 assert(plugin:autoHintFor("conundrum"),
     "A bundled-glossary difficulty can make an unlabelled word automatic")
-settings.auto_hint_density = nil
+settings.auto_hint_level = nil
 plugin.auto_hints = nil
 hint_setting = "lexiread-hints"
 hint_setting = "en-en"
@@ -266,6 +266,36 @@ assert(autoItem("auto_hint_specialized").text_func():find("Exclude", 1, true))
 autoShow.callback()
 assert(autoShow.checked_func() == false)
 assert(auto.text_func():find("Off", 1, true), auto.text_func())
+
+-- Review settings must store option indexes, not values. Defaults map to the
+-- original behavior, and each callback must resolve to its concrete value.
+local review_settings = plugin:reviewSettings()
+assert(review_settings.new_per_day == 20, "Default new-card limit must stay 20")
+assert(review_settings.retention == 0.90, "Default retention must stay 90%")
+assert(review_settings.max_interval == 36500, "Default interval cap must stay 100 years")
+assert(review_settings.again_seconds == 600, "Default Again delay must stay 10 minutes")
+assert(review_settings.undo_depth == 1, "Default undo depth must stay 1")
+local review_menu = sections[2].sub_item_table_func()
+local daily = assert(review_menu[1])
+assert(daily.text == "Daily plan")
+local new_limit = daily.sub_item_table[1]
+assert(new_limit.text == "New words per day")
+new_limit.sub_item_table[4].callback()
+assert(settings.review_new_per_day == 4, "The 20/day option stores its index")
+assert(plugin:reviewSettings().new_per_day == 20, "The index resolves to 20")
+new_limit.sub_item_table[1].callback()
+assert(plugin:reviewSettings().new_per_day == 0, "Off resolves to zero")
+new_limit.sub_item_table[8].callback()
+assert(plugin:reviewSettings().new_per_day == -1, "No limit resolves to -1")
+new_limit.sub_item_table[4].callback()
+local intervals = assert(review_menu[3])
+local retention_item = intervals.sub_item_table[1]
+retention_item.sub_item_table[1].callback()
+assert(plugin:reviewSettings().retention == 0.80, "Retention stores an index and resolves to 80%")
+local session_group = assert(review_menu[4])
+local undo_item = session_group.sub_item_table[1]
+undo_item.sub_item_table[3].callback()
+assert(plugin:reviewSettings().undo_depth == 3, "Undo depth resolves to 3")
 
 -- Known/hidden suppression must invalidate an automatic hint even when the
 -- manual marker did not change.

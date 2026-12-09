@@ -71,10 +71,10 @@ function FSRS.schedule(card, rating, now, options)
     difficulty = clamp(difficulty, 1, 10)
 
     -- At the default 90% target, the forgetting curve reaches the target at
-    -- stability days. Other targets scale only the interval, not memory state.
+    -- stability days. Lower retention lengthens intervals; higher shortens.
     local retention = clamp(tonumber(options.retention) or 0.9, 0.5, 0.99)
     local target_factor = retention ^ (-1 / w[20]) - 1
-    local days = math.max(1, math.floor(stability * factor / target_factor + 0.5))
+    local days = math.max(1, math.floor(stability * target_factor / factor + 0.5))
     if options.max_interval then
         days = math.min(days, math.max(1, tonumber(options.max_interval) or days))
     end

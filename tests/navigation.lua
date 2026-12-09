@@ -70,6 +70,26 @@ assert(byId(appearance.children, "hint_visual_style") and Navigation.option("hin
 assert(Navigation.wordwise_enabled(state, "auto_show"))
 assert(byId(wordwise, "resume").checked)
 
+local review_settings = root[2]
+assert(review_settings.id == "review_settings")
+local review_groups = review_settings.children
+assert(review_groups == nil, "The root row is a navigation entry, not a group")
+local review_model = Navigation.review_rows({
+    review_new_per_day = 4, review_card_mode = 1,
+    review_target_retention = 3, review_undo_depth = 2,
+})
+assert(#review_model == 4)
+assert(review_model[1].mandatory == "20", "The daily plan summarizes the new-word limit")
+assert(review_model[2].mandatory == "Show answer")
+assert(review_model[3].mandatory == "90%")
+assert(review_model[4].mandatory == "1")
+local answer_rows = review_model[2].children
+local seen = {}
+for _, row in ipairs(answer_rows) do seen[row.id] = row end
+assert(seen.review_dictionary and seen.review_show_context and seen.review_show_dictionary
+    and seen.review_show_hint and seen.review_card_mode)
+assert(seen.review_show_context.help_body:find("sentence", 1, true))
+
 local history = root[6].children
 assert(byId(history, "import").text == "Import KOReader history")
 assert(byId(history, "import").enabled ~= false)

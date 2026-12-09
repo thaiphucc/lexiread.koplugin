@@ -482,22 +482,24 @@ function LexiRead:autoHintSettings()
 end
 
 function LexiRead:reviewSettings()
-    local new_per_day = self:setting("review_new_per_day", nil)
-    if new_per_day == nil then new_per_day = Schedule.NEW_PER_DAY end
+    local function optionValue(key, default)
+        return Navigation.option(key, self:setting(key)).value
+            or Navigation.option(key, default).value
+    end
     return {
-        new_per_day = new_per_day,
-        day_start = self:setting("review_day_start", 0),
-        order = self:setting("review_order", 1),
-        session_size = self:setting("review_session_size", 0),
+        new_per_day = optionValue("review_new_per_day", 4),
+        day_start = optionValue("review_day_start", 1),
+        order = optionValue("review_order", 1),
+        session_size = optionValue("review_session_size", 1),
         dictionary = self:setting("review_dictionary", ""),
         show_context = self:setting("review_show_context", 1),
         show_dictionary = self:setting("review_show_dictionary", 1),
         show_hint = self:setting("review_show_hint", 0),
-        card_mode = self:setting("review_card_mode", 1),
-        retention = self:setting("review_target_retention", 0.90),
-        max_interval = self:setting("review_max_interval", 36500),
-        again_seconds = (self:setting("review_again_minutes", 10)) * 60,
-        undo_depth = self:setting("review_undo_depth", 1),
+        card_mode = optionValue("review_card_mode", 1),
+        retention = optionValue("review_target_retention", 3),
+        max_interval = optionValue("review_max_interval", 5),
+        again_seconds = optionValue("review_again_minutes", 2) * 60,
+        undo_depth = optionValue("review_undo_depth", 2),
         show_intervals = self:setting("review_show_intervals", 1),
     }
 end
@@ -929,10 +931,10 @@ function LexiRead:menuState()
         auto_hints = self:setting("auto_hints", 1),
         auto_level = self:autoHintSettings().level,
         auto_specialized = self:autoHintSettings().specialized,
-        review_new_per_day = self:reviewSettings().new_per_day,
-        review_card_mode = self:reviewSettings().card_mode,
-        review_target_retention = self:reviewSettings().retention,
-        review_undo_depth = self:reviewSettings().undo_depth,
+        review_new_per_day = self:setting("review_new_per_day", 4),
+        review_card_mode = self:setting("review_card_mode", 1),
+        review_target_retention = self:setting("review_target_retention", 3),
+        review_undo_depth = self:setting("review_undo_depth", 2),
         metadata_available = self:metadataAvailable(),
         history_imported = self:setting("history_imported", 0) == 1,
     }

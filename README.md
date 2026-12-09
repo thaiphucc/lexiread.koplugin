@@ -64,9 +64,14 @@ and reading context, then grade it. FSRS-6 schedules the next review, and the
 buttons show the next interval before you choose.
 
 - **Again / Hard / Good / Easy** with interval previews.
+- **Review settings** for daily new-word limits, review order, answer
+  dictionary and content, recall-first cards, target retention, maximum
+  interval, Again delay, undo depth, and interval labels.
 - **Undo last grade** restores the previous scheduling state.
 - **Back to Review** preserves the session; **Close** ends it.
 - A daily new-card limit is shown separately from an empty queue.
+- **Long-press help** on menu rows, word lists, and review cards explains each
+  action without leaving the current screen.
 
 <p align="center">
   <img src="docs/showcase/review-list.png" alt="Review list with a due word" width="300">
@@ -129,10 +134,10 @@ polling.
 - Vocabulary, definitions, lookup history, FSRS state, review history, and
   settings are stored outside the plugin directory and are preserved during
   updates.
-- The bundled hint glossary has **37,349 short entries**. Automatic-hint
-  selection uses a separate label index of **32,968 Longman headwords** and
-  **83,294 forms**. It contains no Longman definitions, examples, audio, or
-  images.
+- The bundled hint glossary has **37,349 short entries** with 1-5 difficulty
+  bands used by automatic hints. A separate label index of **32,968 Longman
+  headwords** and **83,294 forms** resolves inflections and specialized labels.
+  It contains no Longman definitions, examples, audio, or images.
 - If a word or gloss is missing or circular, LexiRead shows no hint rather than
   a definition that only repeats the word's own base form.
 - A hint is shown only when it fits on the page; the layout never truncates it.
@@ -142,6 +147,7 @@ polling.
 ## Documentation
 
 - [Automatic hints and metadata policy](docs/auto-hints.md)
+- [Review settings](docs/review.md)
 - [Dictionary and glossary sources](docs/dictionaries.md)
 - [Update verification and recovery](docs/updater.md)
 - [Jump Back](docs/jump-back.md)

@@ -105,6 +105,34 @@ Record only configurations actually run: host and version, color mode,
 resolution, orientation, theme, entry path, assertions, and screenshots. An
 untested host, size, orientation, or device is a coverage gap, not a pass.
 
+## Customization contract
+
+LexiRead is a reading aid, not a fixed curriculum. Users must be able to tune
+the behavior that affects their reading. Treat configurability as a default
+requirement for new user-facing behavior, not an afterthought.
+
+- Put every new user-facing policy behind a native setting with a default that
+  preserves existing behavior. Keep settings in the native LexiRead submenu,
+  not a separate settings dialog.
+- Never hard-code a learning policy that a reader would reasonably want to
+  change: daily volume, ordering, answer content, interval policy, hint
+  difficulty, specialized-term inclusion, and help visibility all belong in
+  settings.
+- Store the option **index** for choice lists and resolve it through a single
+  settings function (`Navigation.option(key, index).value`). Do not mix indexes
+  and values in callbacks, menu state, or runtime code. Test the callback path
+  from menu selection to resolved setting.
+- Prefer one understandable category over several heuristic toggles. Labels
+  must describe what the reader will see, not internal model terms. If a
+  setting needs a long explanation, add long-press help and revise the label.
+- Keep defaults backward compatible. Migrate old settings in memory when their
+  meaning changes; do not silently rewrite stored user choices.
+- Make long-press help available for new surfaces. Use the native `help_text`
+  path on `TouchMenu`; use `lexiread/help.lua` for classic `Menu` screens and
+  preserve any existing hold action as an explicit button.
+- Keep settings free of side effects until the user changes them. When a
+  setting changes, refresh only the affected surface.
+
 ## Data and licensing
 
 - Exclude raw Longman definitions, examples, audio, images, and entry text from

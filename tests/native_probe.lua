@@ -568,7 +568,7 @@ local function run()
     -- no word mark. One line may carry only one automatic hint, so select the
     -- actual rendered candidate rather than assuming a particular word.
     plugin:changeSetting("auto_hints", 1)
-    plugin:changeSetting("auto_hint_density", 3)
+    plugin:changeSetting("auto_hint_level", 4)
     plugin:changeSetting("hint_spacing", 1)
     ui.font:onSetLineSpace(175)
     local previous_auto_row = store:getWord("ubiquitous")

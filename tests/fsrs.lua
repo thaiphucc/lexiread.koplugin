@@ -59,10 +59,13 @@ assert(explicit_defaults.due_at == baseline.due_at
     and explicit_defaults.stability == baseline.stability
     and explicit_defaults.difficulty == baseline.difficulty)
 
-local shorter = FSRS.schedule({ reviews = 0 }, 3, NOW, { retention = 0.80 })
-assert(shorter.stability == baseline.stability and shorter.difficulty == baseline.difficulty,
+local longer = FSRS.schedule({ reviews = 0 }, 3, NOW, { retention = 0.80 })
+assert(longer.stability == baseline.stability and longer.difficulty == baseline.difficulty,
     "Target retention must not change the memory state")
-assert(shorter.due_at < baseline.due_at, "A lower retention target shortens the interval")
+assert(longer.due_at > baseline.due_at, "A lower retention target lengthens the interval")
+
+local shorter = FSRS.schedule({ reviews = 0 }, 3, NOW, { retention = 0.95 })
+assert(shorter.due_at < baseline.due_at, "A higher retention target shortens the interval")
 
 local capped = FSRS.schedule({ reviews = 0 }, 3, NOW, { max_interval = 1 })
 assert(capped.due_at == NOW + DAY, "The maximum interval caps only the due date")
