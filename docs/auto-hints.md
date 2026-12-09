@@ -1,7 +1,7 @@
 # Automatic Word Wise hints
 
 LexiRead can show a short gloss after repeated lookups, when the reader asks
-for a hint, or automatically based on the word's difficulty.
+for a hint, or automatically based on the word's metadata.
 
 The lookup threshold still controls word marks and review-card creation. A
 small caret points from an automatic hint to its word. Tapping the hint records
@@ -28,65 +28,17 @@ The settings live under **Tools > LexiRead > Word Wise > Automatic hints**.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `auto_hints` | on | Master switch for automatic hints |
-| `auto_hint_level` | Balanced (3) | **Word difficulty** from 1 (only hardest) to 5 (all levels) |
-| `auto_hint_specialized` | Include from Rare words | How technical, subject, and academic terms enter the selection |
+| `auto_hint_density` | Balanced | **Word difficulty** offers Rare academic words, Balanced, or Broader support |
+| `auto_hint_technical` | off | Allow entries with a technical label |
+| `auto_hint_subject` | off | Allow entries with subject labels such as LAW or MEDICINE |
+| `auto_hint_awl` | on | Promote W3/S3 academic-word-list candidates within the selected difficulty |
 
-The old `auto_hint_density`, `auto_hint_technical`, `auto_hint_subject`, and
-`auto_hint_awl` settings are migrated in memory: old density 1/2/3 maps to
-levels 2/3/4, enabling a technical or subject switch maps to **Always include**,
-and disabling AWL maps to **Exclude**. Existing stored values are not rewritten.
+The controls are disabled when Word Wise is off, the definition source is
+empty, or the metadata database is missing. They do not open a separate
+floating settings dialog; they follow the native KOReader reader menu's Word Wise
+submenu.
 
-The controls stay disabled when Word Wise is off or the definition source is
-empty. They do not require the Longman metadata database anymore: the bundled
-hint glossary supplies the difficulty band for every hint it contains.
-
-## Difficulty levels
-
-`lexiread-hints.db` has a `difficulty` column for every entry. The scale is:
-
-| Level | Reader-facing label | Meaning |
-| --- | --- | --- |
-| 1 | Only hardest | Rarest vocabulary |
-| 2 | Rare words | Hard vocabulary |
-| 3 | Balanced | Default; levels 1-3 |
-| 4 | More words | Adds easier vocabulary |
-| 5 | All levels | Includes everyday words |
-
-The default **Balanced** includes levels 1-3 and excludes levels 4-5. This is
-why the reported common words no longer appear at the default:
-
-| Word | Bundled difficulty | Balanced result |
-| --- | --- | --- |
-| refutation | 1 | included |
-| refute | 2 | included |
-| insulate / insulated | 2 | included |
-| bang | 4 | excluded |
-| evolution | 4 | excluded |
-| briefly | 5 | excluded |
-| proof | 5 | excluded |
-| formula | 4 | excluded |
-| emotional | 5 | excluded |
-| core | 5 | excluded |
-
-A word absent from the glossary has no automatic hint. It can still get a
-hint through repeated lookups or **I don't know this word**.
-
-## Specialized vocabulary
-
-Technical, subject-specific, and Academic Word List terms are presented as one
-category instead of three independent switches:
-
-- **Include from Rare words** (default): a specialized word is eligible once
-  the selected level reaches 2.
-- **Always include**: use the word's own difficulty even at level 1.
-- **Exclude**: never select specialized words automatically.
-
-The `domain_all` flag matters: a word with both general and specialized senses
-is not treated as specialized. For example `proof` has law/technical senses but
-also general senses, so its ordinary difficulty controls it. A word whose
-senses are all technical or all subject-specific uses the specialized policy.
-
-## Metadata and forms
+## Metadata source
 
 `lexiread.koplugin/lexiread-metadata.db` is a label-only index built from a
 local user-supplied **LDOCE6** MDX file. It contains no definitions, examples,
@@ -96,13 +48,58 @@ audio, images, or entry text.
 - 83,294 surface forms, including generated inflections.
 - Source SHA-256: `c26037aee236dcc23043d42f893b606a8eecf5dd20725c6ebdf4c7f2b9f1d740`.
 - Build tool: `tools/build_longman_metadata.py`.
-- Provenance and redistribution warning:
-  `lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md`.
+- Provenance and redistribution warning: `lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md`.
 
-Metadata still resolves forms such as `insulated` to `insulate` and
-`refutation` to `refute`, so the difficulty of the headword is used. It also
-provides the technical/subject/AWL flags. When metadata is missing, the
-bundled glossary's own difficulty still works for words it contains.
+The following labels are retained per headword:
+
+| Label | Use |
+| --- | --- |
+| W1/W2/W3 | Written-frequency bands |
+| S1/S2/S3 | Spoken-frequency bands |
+| Communication 9000 | Longman's three reading bands, separate from W/S |
+| AWL | Academic Word List membership |
+| `registerlab` | Formal/informal style, technical, subject, and other labels |
+| POS and source keys | Provenance and form generation |
+
+The metadata is not a difficulty score. A word can be common in writing but
+rare in speech, academic without being rare, or technical without having a W/S
+label.
+
+## Selection policy
+
+The policy is implemented in `lexiread/auto_hints.lua` and is deliberately
+rule-based rather than a single weighted score.
+
+1. Exclude words with W1 or W2, or with S1 or S2. These are already common in
+   the reading context the feature serves.
+2. Exclude Communication 9000 band 3 (the high-frequency band).
+3. Exclude words whose entry consists entirely of domain-specific senses
+   unless the matching technical or subject switch is enabled. If an entry has
+   both flags, both switches must be enabled.
+4. Assign a tier from the remaining labels.
+   - Tier 1 is W3 or S3 with AWL promotion.
+   - Tier 2 adds other W3/S3 words and words without W/S in Communication band 1 with at least seven characters.
+   - Tier 3 adds words without W/S in Communication band 2 with at least seven characters.
+5. **Rare academic words** uses tier 1. **Balanced** includes tiers 1 and 2.
+   **Broader support** includes all three tiers. Without a frequency or
+   Communication label, a word can get a hint through lookups or a manual
+   request. Difficulty is independent of the number of hints on a page.
+6. Rank within the page by tier, then lower written/spoken frequency, lower
+   Communication band, AWL membership, and finally the formal/informal style
+   flag. This is a deterministic order, not a learned model.
+7. Allow at most one automatic hint on a line. Automatic hints may use the
+   other side of the word when the configured side is occupied by the adjacent
+   line. Manual hints keep the configured side.
+
+Examples from the bundled database:
+
+| Word | Relevant labels | Result |
+| --- | --- | --- |
+| argument | W1, S1, Communication 3 | excluded |
+| analysis | W3, S3, Communication 2, AWL | tier 1 at every difficulty |
+| abandon | W3, Communication 2, AWL | tier 1 |
+| ubiquitous | Communication 1, no W/S, length 10 | tier 2 |
+| conundrum | no W/S, no Communication | qualifies by repeated lookup or explicit request |
 
 ## Hint text
 
@@ -175,13 +172,11 @@ The ZenOS tap-suppression probe passes again after the change.
 | File | Responsibility |
 | --- | --- |
 | `lexiread.koplugin/lexiread/metadata.lua` | Lazy indexed metadata handle and form resolution |
-| `lexiread.koplugin/lexiread/hints.lua` | Bundled gloss and 1-5 difficulty lookup |
-| `lexiread.koplugin/lexiread/auto_hints.lua` | Level-based eligibility and specialized-term policy |
+| `lexiread.koplugin/lexiread/auto_hints.lua` | Rule-based eligibility and density tiers |
 | `lexiread.koplugin/lexiread/overlay.lua` | Hint-only mark path, per-line density, side fallback |
 | `lexiread.koplugin/main.lua` | Configuration, per-surface lookup, bundled fallback |
 | `lexiread.koplugin/lexiread/navigation.lua` | Native settings rows and help text |
-| `lexiread.koplugin/lexiread-hints.db` | Glosses and difficulty bands |
-| `lexiread.koplugin/lexiread-metadata.db` | Label-only Longman metadata and forms |
+| `lexiread.koplugin/lexiread-metadata.db` | Label-only Longman metadata |
 | `lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md` | Source hash, label scope, redistribution warning |
 
 ## Verification
@@ -194,11 +189,7 @@ The development test suite and native probes cover:
 - tapping records exactly one lookup;
 - the stock, ZenOS and SimpleUI profiles all pass the same native probe;
 - every one of the 37,349 bundled glosses passes the runtime circularity,
-  markup and fragment checks;
-- the reported common-word false positives are excluded at Balanced;
-- harder words such as `refutation`, `insulate`, and `insulated` are included;
-- the level and specialized policies are exercised against the real bundled
-  glossary and metadata.
+  markup and fragment checks.
 
 The test harness is part of the development workspace and is not included in
 the public source distribution.
@@ -208,10 +199,10 @@ the public source distribution.
 - The metadata database is derived from a commercial dictionary's labels. The
   repository ships it with a provenance and rights warning, not a claim that
   the labels are freely redistributable. A distributor must verify the
-  applicable rights or remove the file. Without it, automatic hints still use
-  the bundled glossary's difficulty for words it contains.
+  applicable rights or remove the file. Without it, automatic hints stay off
+  and the rest of LexiRead continues to work.
 - The policy is a transparent editorial rule set, not a validated difficulty
-  model. Real-reader testing may change the level boundaries.
+  model. Real-reader testing may change the tier boundaries or density.
 - The label database covers 32,968 headwords and 83,294 forms. It does not cover
   every Longman entry or every phrase, and the label aggregation is deliberately
   conservative.
@@ -220,5 +211,5 @@ the public source distribution.
 - Physical E Ink contrast, ghosting, and touch accuracy have not been tested.
   The verification uses the KOReader emulator, stock KOReader, ZenOS and
   SimpleUI in WSL.
-- The metadata and glossary files are packaged as binary data and must not be
-  line-ending normalized.
+- The metadata file is packaged as binary data and must not be line-ending
+  normalized.

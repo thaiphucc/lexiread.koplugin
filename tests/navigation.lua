@@ -59,10 +59,11 @@ assert(byId(marks.children, "mark_style").mandatory == "Underline")
 local auto = byId(wordwise, "auto")
 assert(auto and auto.mandatory == "Balanced", "Automatic hints need a visible difficulty setting")
 assert(byId(auto.children, "auto_show").checked)
-assert(byId(auto.children, "auto_hint_level").text == "Word difficulty")
-assert(byId(auto.children, "auto_hint_level").mandatory == "Balanced")
-assert(byId(auto.children, "auto_hint_specialized").text == "Technical, academic and subject terms")
-assert(byId(auto.children, "auto_hint_specialized").mandatory == "Include from Rare words")
+assert(byId(auto.children, "auto_hint_density").text == "Word difficulty")
+assert(byId(auto.children, "auto_hint_density").mandatory == "Balanced")
+assert(byId(auto.children, "auto_technical").checked == false)
+assert(byId(auto.children, "auto_subject").checked == false)
+assert(byId(auto.children, "auto_awl").checked)
 local appearance = byId(definitions.children, "hint_appearance")
 assert(byId(appearance.children, "hint_font") and Navigation.option("hint_font", 3).value == "smallinfont")
 assert(byId(appearance.children, "hint_font_size") and Navigation.option("hint_font_size", 4).value == 20)
@@ -157,11 +158,11 @@ local no_metadata = Navigation.root({
     auto_hints = 1, auto_density = 2, metadata_available = false,
 })
 local no_metadata_auto = byId(no_metadata[5].children, "auto")
-assert(no_metadata_auto.mandatory == "Balanced",
-    "The glossary supplies difficulty without Longman metadata")
-assert(Navigation.wordwise_enabled({
-    dictionary = "en-en", overlay_enabled = 1, overlay_hints = 1,
-}, "auto_show"))
+assert(no_metadata_auto.mandatory == "Metadata missing")
+local without_metadata = { dictionary = "en-en", metadata_available = false }
+assert(not Navigation.wordwise_enabled(without_metadata, "auto_show"))
+assert(not Navigation.wordwise_enabled(without_metadata, "auto_hint_density"))
+assert(Navigation.wordwise_enabled(without_metadata, "show_hints"))
 
 local auto_off = Navigation.root({
     due = 0, waiting = 0, words = 0, has_document = true, dictionary = "en-en",
@@ -175,8 +176,8 @@ assert(auto_off_show.checked == false)
 assert(byId(auto_off[5].children, "auto").mandatory == "Off")
 assert(Navigation.wordwise_group_state({
     overlay_enabled = 1, overlay_hints = 1, dictionary = "en-en",
-    auto_hints = 1, auto_level = 2,
-}, "auto") == "Rare words")
+    auto_hints = 1, auto_density = 1,
+}, "auto") == "Rare academic words")
 
 local row = Navigation.library_row({ label = "conundrum", lookup_count = 10, status = "known" })
 assert(row.text == "conundrum" and row.mandatory == "10 lookups · Known", row.mandatory)

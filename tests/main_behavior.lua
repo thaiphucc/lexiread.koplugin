@@ -34,13 +34,9 @@ function hints.lookup(key)
     if key == "argument" then return bundled_hint end
     if key == "conundrum" then return "a confusing problem or puzzle" end
     if key == "analysis" then return "a detailed examination" end
+    if key == "adrenaline" then return "a body-speeding hormone" end
+    if key == "ubiquitous" then return "present almost everywhere" end
     if key == "distribution" then return "the act of distributing" end
-end
-function hints.difficulty(key)
-    if key == "argument" then return 5 end
-    if key == "conundrum" then return 2 end
-    if key == "analysis" then return 2 end
-    if key == "distribution" then return 4 end
 end
 function hints.close() end
 local hub = { shown = 0 }
@@ -64,6 +60,7 @@ package.loaded["ui/uimanager"] = {
     close = function() end,
     getTopmostVisibleWidget = function() return nil end,
     nextTick = function(_, fn) return fn() end,
+    scheduleIn = function(_, _, fn) return fn() end,
     setDirty = function() end,
 }
 package.loaded["ui/widget/container/widgetcontainer"] = { extend = function(_, child) return class():extend(child) end }
@@ -182,20 +179,28 @@ plugin.threshold = 3
 plugin:refreshOverlay()
 assert(overlay_state.eligible.argument == bundled_hint,
     "The bundled hint must be used when selected")
-assert(overlay_state.automatic and overlay_state.automatic.lookup("analysis"),
+assert(overlay_state.automatic and overlay_state.automatic.lookup("ubiquitous"),
     "A metadata candidate must be available without lookup history")
 assert(plugin:hintFor("argument") == bundled_hint)
 hint_setting = "en-en"
 dictionary_hint = nil
-settings.auto_hint_level = 4
+settings.auto_hint_density = 3
 plugin.auto_hints = nil
 assert(plugin:buildAutoHints(), "Automatic hints must build with another definition source")
-local fallback = assert(plugin:autoHintFor("analysis"),
+local fallback = assert(plugin:autoHintFor("ubiquitous"),
     "An untracked word must fall back to the bundled concise glossary")
 assert(fallback ~= "", "An eligible word must have a concise hint")
-assert(plugin:autoHintFor("conundrum"),
-    "A bundled-glossary difficulty can make an unlabelled word automatic")
-settings.auto_hint_level = nil
+assert(not plugin:autoHintFor("adrenaline"),
+    "An open gloss must not make a word with no Longman row automatic")
+assert(not plugin:autoHintFor("conundrum"),
+    "A Longman entry without difficulty labels must still require a lookup or a hint request")
+plugin.plugin_root = root .. "/tests/fixtures/nonexistent-plugin"
+assert(not plugin:buildAutoHints() and not plugin:autoHintFor("ubiquitous"),
+    "Missing Longman metadata must disable automatic hints")
+assert(plugin:requestedHintFor("adrenaline") == "a body-speeding hormone",
+    "The same word must still be available to an explicit hint request")
+plugin.plugin_root = nil
+settings.auto_hint_density = nil
 plugin.auto_hints = nil
 hint_setting = "lexiread-hints"
 hint_setting = "en-en"
@@ -237,6 +242,50 @@ do
     plugin.notify = nil
 end
 
+do
+    local review_source = "Second English dictionary"
+    hint_setting = "en-en"
+    plugin.dictionary = {
+        enabled_dict_names = { "en-en", review_source },
+        rawSdcv = function(_, words, sources)
+            assert(words[1] == "argument" and #sources == 1)
+            return false, { { { dict = sources[1] } } }
+        end,
+    }
+    local entries = {}
+    local save = store.saveDefinition
+    store.saveDefinition = function(_, key, source, definition, hint, entry)
+        assert(key == "argument")
+        entries[source] = { definition = definition, hint = hint, entry = entry }
+    end
+    local word_hint = store.wordHint
+    store.wordHint = function(_, _, source) return entries[source] and entries[source].hint end
+    local find = package.loaded["lexiread/definitions"].find
+    package.loaded["lexiread/definitions"].find = function(results, source)
+        for _, result in ipairs(results) do
+            if result.dict == source then
+                return "a definition", "a short meaning", "A complete entry from " .. source
+            end
+        end
+    end
+    plugin:changeSetting("review_dictionary", review_source)
+    assert(entries[review_source] and entries[review_source].entry == "A complete entry from " .. review_source,
+        "Selecting a Review source must backfill full definitions for existing cards")
+    assert(plugin:hintFor("argument") == "a short meaning",
+        "Backfill must also resolve the configured on-page dictionary")
+
+    entries = {}
+    plugin:cacheDefinition("argument", { { dict = review_source }, { dict = "en-en" } })
+    assert(entries[review_source] and entries[review_source].entry,
+        "The lookup must save the selected Review source")
+    assert(plugin:hintFor("argument") == "a short meaning",
+        "The same lookup must preserve the short definition from the on-page source")
+    store.saveDefinition, store.wordHint = save, word_hint
+    package.loaded["lexiread/definitions"].find = find
+    settings.review_dictionary = nil
+    hint_setting = "lexiread-hints"
+end
+
 local items = {}
 plugin.menuState = function() return { due = 0, waiting = 0, words = 0, has_document = false } end
 plugin:addToMainMenu(items)
@@ -258,11 +307,16 @@ local function autoItem(id)
 end
 local autoShow = assert(autoItem("auto_show"), "Show automatic hints missing")
 assert(autoShow.checked_func() == true)
-assert(autoItem("auto_hint_level").text_func():find("Word difficulty", 1, true))
-assert(autoItem("auto_hint_specialized").text_func():find("Technical, academic and subject terms", 1, true))
-assert(autoItem("auto_hint_specialized").text_func():find("Include from Rare words", 1, true))
-autoItem("auto_hint_specialized").sub_item_table[3].callback()
-assert(autoItem("auto_hint_specialized").text_func():find("Exclude", 1, true))
+local difficulty = assert(autoItem("auto_hint_density"))
+assert(difficulty.text_func():find("Word difficulty", 1, true))
+settings.auto_hint_density, settings.auto_hint_awl = 1, 0
+assert(auto.text_func():find("Rare academic words", 1, true))
+assert(difficulty.text_func():find("Rare academic words", 1, true))
+assert(difficulty.sub_item_table[1].checked_func())
+assert(not autoItem("auto_awl").checked_func())
+difficulty.sub_item_table[3].callback()
+assert(plugin:autoHintSettings().mode == 3 and difficulty.sub_item_table[3].checked_func())
+settings.auto_hint_density, settings.auto_hint_awl = nil, nil
 autoShow.callback()
 assert(autoShow.checked_func() == false)
 assert(auto.text_func():find("Off", 1, true), auto.text_func())

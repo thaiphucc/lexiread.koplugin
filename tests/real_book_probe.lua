@@ -163,7 +163,7 @@ end
 local function captureShowcase(ui, plugin, overlay, store)
     closeToReader(ui)
     plugin:changeSetting("auto_hints", 1)
-    plugin:changeSetting("auto_hint_level", 3)
+    plugin:changeSetting("auto_hint_density", 2)
     require("lexiread/bookstats").show(plugin)
     waitFor("This book", 5, function()
         local top = UIManager:getTopmostVisibleWidget()
@@ -252,7 +252,7 @@ local function run()
     if os.getenv("LEXIREAD_REAL_BOOK_AUTO_ONLY") == "1" then
         local auto_word = assert(os.getenv("LEXIREAD_REAL_BOOK_AUTO_WORD"))
         plugin:changeSetting("auto_hints", 1)
-        plugin:changeSetting("auto_hint_level", tonumber(os.getenv("LEXIREAD_REAL_BOOK_AUTO_DENSITY")) or 4)
+        plugin:changeSetting("auto_hint_density", tonumber(os.getenv("LEXIREAD_REAL_BOOK_AUTO_DENSITY")) or 3)
         showWord(ui, auto_word, 10)
         local target_rendered
         for _, item in ipairs(overlay.rendered or {}) do

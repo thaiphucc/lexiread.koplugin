@@ -11,19 +11,11 @@ Navigation.HINT_SPACING = {
 }
 Navigation.DEFAULT_HINT_SPACING = 2
 Navigation.OPTIONS = {
-    auto_hint_level = {
-        { label = _("Only hardest"), value = 1 },
-        { label = _("Rare words"), value = 2 },
-        { label = _("Balanced"), value = 3 },
-        { label = _("More words"), value = 4 },
-        { label = _("All levels"), value = 5 },
-        default = 3,
-    },
-    auto_hint_specialized = {
-        { label = _("Include from Rare words"), value = 1 },
-        { label = _("Always include"), value = 2 },
-        { label = _("Exclude"), value = 3 },
-        default = 1,
+    auto_hint_density = {
+        { label = _("Rare academic words") },
+        { label = _("Balanced") },
+        { label = _("Broader support") },
+        default = 2,
     },
     review_new_per_day = {
         { label = _("Off"), value = 0 },
@@ -161,11 +153,13 @@ function Navigation.wordwise_enabled(state, id)
     local dictionary = state.dictionary or ""
     if id == "show_hints" then return dictionary ~= "" end
     if id == "position" or id == "hint_spacing" or id == "hint_appearance" or Navigation.OPTIONS[id] then
+        if id == "auto_hint_density" and state.metadata_available == false then return false end
         return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
     end
     if id == "mark_style" then return (state.overlay_underline or 1) ~= 0 end
     if id:match("^auto_") then
         return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
+            and state.metadata_available ~= false
     end
     return true
 end
@@ -182,8 +176,9 @@ function Navigation.wordwise_group_state(state, id)
     if id == "auto" then
         if (state.overlay_hints or 1) == 0 then return _("Definitions off") end
         if (state.dictionary or "") == "" then return _("Choose a dictionary") end
+        if state.metadata_available == false then return _("Metadata missing") end
         if (state.auto_hints or 1) == 0 then return _("Off") end
-        return Navigation.option("auto_hint_level", state.auto_level).label
+        return Navigation.option("auto_hint_density", state.auto_density).label
     end
     return ""
 end
@@ -235,16 +230,56 @@ local function wordwise_rows(state)
             help_text = _("Shows short glosses for words worth learning before you look them up. It never marks or schedules a word; tapping a hint counts as a lookup."),
         },
         {
-            id = "auto_hint_level", text = _("Word difficulty"),
-            mandatory = Navigation.option("auto_hint_level", state.auto_level).label,
-            help_text = _("Choose how common a word may be before it gets an automatic hint. Rare words is level 2; Balanced is level 3; All levels includes everyday words. The bundled glossary supplies levels 1-5."),
+            id = "auto_hint_density", text = _("Word difficulty"),
+            mandatory = Navigation.option("auto_hint_density", state.auto_density).label,
+            help_text = _("Choose the range of words that qualify for automatic hints using Longman frequency and communication labels."),
         },
         {
-            id = "auto_hint_specialized", text = _("Technical, academic and subject terms"),
-            mandatory = Navigation.option("auto_hint_specialized", state.auto_specialized).label,
-            help_text = _("Choose how to treat specialized vocabulary. Include from Rare words makes these terms eligible at level 2 and above; Always include uses the word's own level; Exclude leaves them out."),
+            id = "auto_technical", text = _("Technical terms"), checked = state.auto_technical == 1,
+            help_text = _("Include words whose senses are all labelled technical. Off by default."),
+        },
+        {
+            id = "auto_subject", text = _("Subject-specific terms"), checked = state.auto_subject == 1,
+            help_text = _("Include words whose senses are all labelled for a subject such as law, medicine, or biology. Off by default."),
+        },
+        {
+            id = "auto_awl", text = _("Prioritize Academic Word List"), checked = state.auto_awl ~= 0,
+            help_text = _("Gives academic words priority within your difficulty setting."),
         },
     }
+    local rows = {
+        { id = "show_wordwise", text = _("Show Word Wise"), checked = state.overlay_enabled ~= 0 },
+        {
+            id = "dictionary", text = _("Definition dictionary"),
+            mandatory = state.dictionary ~= "" and state.dictionary or _("Choose"),
+        },
+        {
+            id = "threshold", text = _("Minimum lookups"), mandatory = tostring(state.threshold or 3),
+            help_text = _("Controls when repeated lookups add a word mark, hint, and review card."),
+        },
+        {
+            id = "definitions", text = _("Definitions on page"),
+            mandatory = Navigation.wordwise_group_state(state, "definitions"), children = definitions,
+        },
+        {
+            id = "marks", text = _("Word marks"),
+            mandatory = Navigation.wordwise_group_state(state, "marks"), children = marks,
+        },
+        {
+            id = "auto", text = _("Automatic hints"),
+            mandatory = Navigation.wordwise_group_state(state, "auto"), children = automatic,
+            help_text = _("Choose which words get a short hint. Hints use the bundled learning glossary; your definition dictionary still supplies looked-up words."),
+        },
+        {
+            id = "resume", text = _("Start helping again after a lookup"),
+            checked = state.reopen_known ~= 0,
+        },
+    }
+    return rows
+end
+
+local function history_rows(state)
+    local imported = state.history_imported == true
     local rows = {
         {
             id = "show_wordwise", text = _("Show Word Wise"), checked = state.overlay_enabled ~= 0,
@@ -253,7 +288,7 @@ local function wordwise_rows(state)
         {
             id = "dictionary", text = _("Definition dictionary"),
             mandatory = state.dictionary ~= "" and state.dictionary or _("Choose"),
-            help_body = _("Choose which dictionary supplies short hints and review answers. The built-in glossary works offline."),
+            help_body = _("Choose the source for short hints. Review follows this choice when no separate review dictionary is set."),
         },
         {
             id = "threshold", text = _("Minimum lookups"), mandatory = tostring(state.threshold or 3),
@@ -430,4 +465,3 @@ function Navigation.root(state)
 end
 
 return Navigation
-

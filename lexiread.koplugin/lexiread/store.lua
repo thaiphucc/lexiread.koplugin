@@ -316,14 +316,17 @@ end
 
 -- A page's cursor depends on the last key, even when a dictionary had no
 -- result for that key. Callers can advance without marking misses as cached.
-function Store:missingDefinitions(dictionary, threshold, limit, after_key, include_missing_hints)
+function Store:missingDefinitions(dictionary, threshold, limit, after_key, include_missing_hints, include_existing_cards)
     if not dictionary or dictionary == "" or limit <= 0 then return {} end
     local rows = self:query([[SELECT key, label FROM words
-        WHERE status = 'tracked' AND lookup_count >= ? AND key > ?
+        WHERE status = 'tracked' AND key > ?
+          AND (lookup_count >= ? OR (? = 1 AND EXISTS (
+              SELECT 1 FROM cards WHERE word_key = words.key)))
           AND NOT EXISTS (SELECT 1 FROM definitions
                           WHERE word_key = words.key AND dictionary = ? AND entry <> ''
                               AND (? = 0 OR hint <> ''))
-        ORDER BY key LIMIT ?;]], threshold, after_key or "", dictionary, include_missing_hints and 1 or 0, limit + 1)
+        ORDER BY key LIMIT ?;]], after_key or "", threshold, include_existing_cards and 1 or 0,
+        dictionary, include_missing_hints and 1 or 0, limit + 1)
     if #rows <= limit then return rows end
     rows[limit + 1] = nil
     return rows, rows[limit].key

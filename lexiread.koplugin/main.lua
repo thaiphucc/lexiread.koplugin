@@ -197,20 +197,19 @@ end
 function LexiRead:cacheDefinition(word, results)
     if not results or not results[1] then return end
     self:run(function()
-        local source = self:reviewDictionary()
-        if not source then return end
         local key = Words.key(word)
         if key == "" then return end
         local store = self:database()
         if not store:getWord(key) then return end
-        local definition, hint, entry = Definitions.find(results, source, word)
-        local fallback = self:defaultReviewDictionary()
-        if not definition and fallback and fallback ~= source then
-            source = fallback
-            definition, hint, entry = Definitions.find(results, source, word)
+        local saved = false
+        for _, source in ipairs(self:definitionSources(true)) do
+            local definition, hint, entry = Definitions.find(results, source, word)
+            if definition then
+                store:saveDefinition(key, source, definition, hint, entry)
+                saved = true
+            end
         end
-        if definition then
-            store:saveDefinition(key, source, definition, hint, entry)
+        if saved then
             self:updateMark(key, true)
             self:createCards(key)
         end
@@ -255,6 +254,20 @@ function LexiRead:reviewDictionary()
     local source = self:hintDictionary()
     if source and source ~= Hints.SOURCE then return source end
     return self:defaultReviewDictionary()
+end
+
+function LexiRead:definitionSources(include_default)
+    local sources, seen = {}, {}
+    local function add(source)
+        if source and source ~= Hints.SOURCE and not seen[source] then
+            sources[#sources + 1] = source
+            seen[source] = true
+        end
+    end
+    add(self:reviewDictionary())
+    add(self:hintDictionary())
+    if include_default then add(self:defaultReviewDictionary()) end
+    return sources
 end
 
 function LexiRead:hintFor(key)
@@ -352,23 +365,25 @@ function LexiRead:prepareDefinitions(interactive)
         end
         self:notify(text, 4)
     end
-    local source = self:reviewDictionary()
-    if not source or not self.dictionary or not self.dictionary.rawSdcv then
+    local sources = self:definitionSources()
+    local review_source = self:reviewDictionary()
+    if #sources == 0 or not self.dictionary or not self.dictionary.rawSdcv then
         finish()
         return
     end
     local store = self:database()
     local threshold = store:getSetting("lookup_threshold") or 3
-    local cursor = ""
+    local source_index, cursor = 1, ""
     local token = {}
     self.definition_job = token
     local function step()
         if self.definition_job ~= token then return end
         Trapper:wrap(function()
+            local source = sources[source_index]
             local outcome = self:run(function()
-                if self:reviewDictionary() ~= source then return { cancelled = true } end
                 local rows, following = store:missingDefinitions(
-                    source, threshold, DICTIONARY_BATCH, cursor, interactive and hint_source == source)
+                    source, threshold, DICTIONARY_BATCH, cursor, interactive and hint_source == source,
+                    source == review_source)
                 if #rows == 0 then return {} end
                 local words = {}
                 for index, row in ipairs(rows) do words[index] = row.label end
@@ -391,6 +406,9 @@ function LexiRead:prepareDefinitions(interactive)
             if self.definition_job ~= token then return end
             if outcome and outcome.following then
                 cursor = outcome.following
+                UIManager:scheduleIn(0.4, step)
+            elseif outcome and not outcome.cancelled and source_index < #sources then
+                source_index, cursor = source_index + 1, ""
                 UIManager:scheduleIn(0.4, step)
             else
                 self:createCards()
@@ -461,20 +479,11 @@ function LexiRead:metadataAvailable()
 end
 
 function LexiRead:autoHintSettings()
-    local legacy_level = ({ 2, 3, 4 })[self:setting("auto_hint_density", 2)] or 3
-    local legacy_specialized = 1
-    if self:setting("auto_hint_technical", 0) == 1
-        or self:setting("auto_hint_subject", 0) == 1 then
-        legacy_specialized = 2
-    elseif self:setting("auto_hint_awl", 1) == 0 then
-        legacy_specialized = 3
-    end
-    local level_index = self:setting("auto_hint_level", legacy_level)
-    local specialized_index = self:setting("auto_hint_specialized", legacy_specialized)
     return {
-        level = Navigation.option("auto_hint_level", level_index).value or level_index,
-        specialized = Navigation.option("auto_hint_specialized", specialized_index).value
-            or specialized_index,
+        mode = self:setting("auto_hint_density", 2),
+        technical = self:setting("auto_hint_technical", 0),
+        subject = self:setting("auto_hint_subject", 0),
+        awl = self:setting("auto_hint_awl", 1),
     }
 end
 
@@ -500,14 +509,6 @@ function LexiRead:reviewSettings()
         show_intervals = self:setting("review_show_intervals", 1),
     }
 end
-local function autoHintLevel(surface, canonical)
-    local level = Hints.difficulty(surface)
-    if not level and canonical and canonical ~= surface then
-        level = Hints.difficulty(canonical)
-    end
-    return level
-end
-
 function LexiRead:buildAutoHints()
     local source = self:hintDictionary()
     if self:setting("auto_hints", 1) ~= 1
@@ -517,38 +518,33 @@ function LexiRead:buildAutoHints()
         return
     end
     local path = Metadata.path(self.plugin_root)
-    local metadata_available = Metadata.available(path)
-    if metadata_available then Metadata.load(path) end
+    if not Metadata.available(path) then
+        self.auto_hints = nil
+        return
+    end
+    local data = Metadata.load(path)
+    if not data then
+        self.auto_hints = nil
+        return
+    end
     local settings = self:autoHintSettings()
     local resolved = {}
     local lookup = function(surface)
         if type(surface) ~= "string" or surface == "" then return end
         local cached = resolved[surface]
         if cached ~= nil then return cached or nil end
-        local row, canonical
-        if metadata_available then row, canonical = Metadata.lookup(path, surface) end
-        canonical = canonical or row and row.word
-        local difficulty = autoHintLevel(surface, canonical)
+        local row, canonical = Metadata.lookup(path, surface)
         local record
-        local policy = AutoHints.classify({
-            word = surface, difficulty = difficulty,
-            w_level = row and row.w_level,
-            s_level = row and row.s_level,
-            communication = row and row.communication,
-            awl = row and row.awl or 0,
-            technical = row and row.technical or 0,
-            subject = row and row.subject or 0,
-            domain_all = row and row.domain_all or 0,
-            style = row and row.style or 0,
-            length = row and row.length or #surface,
-        }, settings)
-        if policy then
-            record = {
-                key = surface, canonical = canonical or surface,
-                level = policy.level, tier = policy.tier, freq = policy.freq,
-                communication = policy.communication,
-                awl = policy.awl, style = policy.style,
-            }
+        if row then
+            local policy = AutoHints.classify(row, settings)
+            if policy then
+                record = {
+                    key = surface, canonical = canonical or row.word,
+                    tier = policy.tier, freq = policy.freq,
+                    communication = policy.communication,
+                    awl = policy.awl, style = policy.style,
+                }
+            end
         end
         resolved[surface] = record or false
         return record
@@ -580,7 +576,6 @@ function LexiRead:buildAutoHints()
     }
     return self.auto_hints
 end
-
 
 function LexiRead:refreshOverlay(redraw)
     if not self.overlay then return end
@@ -659,12 +654,16 @@ LexiRead.onPosUpdate = LexiRead.invalidatePage
 LexiRead.onSetDimensions = LexiRead.invalidatePage
 LexiRead.onSetViewMode = LexiRead.invalidatePage
 
-function LexiRead:onCloseDocument()
+function LexiRead:cancelDefinitionJob()
     self.definition_job = nil
     if self.definition_step then
         UIManager:unschedule(self.definition_step)
         self.definition_step = nil
     end
+end
+
+function LexiRead:onCloseDocument()
+    self:cancelDefinitionJob()
     Compat.releaseInlineTaps(self.ui)
     if self.inline_zones then self.ui:unRegisterTouchZones(self.inline_zones) end
     if self.overlay and self.view.view_modules[self.name] == self.overlay then
@@ -731,9 +730,8 @@ function LexiRead:changeSetting(key, value)
     self:run(function()
         self:database():setSetting(key, value)
         self:refreshOverlay(true)
-        if key == "lookup_threshold" or key == "hint_dictionary" then
-            self.definition_job = nil
-            self:createCards()
+        if key == "lookup_threshold" or key == "hint_dictionary" or key == "review_dictionary" then
+            self:cancelDefinitionJob()
             self:prepareDefinitions()
         end
     end, true)
@@ -926,12 +924,10 @@ function LexiRead:menuState()
         mark_style = self:setting("overlay_style", 1),
         reopen_known = self:setting("reopen_known", 1),
         auto_hints = self:setting("auto_hints", 1),
-        auto_level = self:autoHintSettings().level,
-        auto_specialized = self:autoHintSettings().specialized,
-        review_new_per_day = self:setting("review_new_per_day", 7),
-        review_card_mode = self:setting("review_card_mode", 1),
-        review_target_retention = self:setting("review_target_retention", 3),
-        review_undo_depth = self:setting("review_undo_depth", 2),
+        auto_density = self:setting("auto_hint_density", 2),
+        auto_technical = self:setting("auto_hint_technical", 0),
+        auto_subject = self:setting("auto_hint_subject", 0),
+        auto_awl = self:setting("auto_hint_awl", 1),
         metadata_available = self:metadataAvailable(),
         history_imported = self:setting("history_imported", 0) == 1,
     }
@@ -953,8 +949,10 @@ function LexiRead:wordwiseSettingsState()
         book_line_spacing = self:bookLineSpacing(),
         overlay_underline = self:setting("overlay_underline", 1),
         auto_hints = self:setting("auto_hints", 1),
-        auto_level = self:autoHintSettings().level,
-        auto_specialized = self:autoHintSettings().specialized,
+        auto_density = self:setting("auto_hint_density", 2),
+        auto_technical = self:setting("auto_hint_technical", 0),
+        auto_subject = self:setting("auto_hint_subject", 0),
+        auto_awl = self:setting("auto_hint_awl", 1),
         metadata_available = self:metadataAvailable(),
     }
 end
@@ -1134,17 +1132,23 @@ function LexiRead:wordwiseMenu(rows)
             }
         elseif row.id == "auto_show" then
             item = self:toggleItem(row, "auto_hints", 1)
-        elseif row.id == "auto_hint_level" or row.id == "auto_hint_specialized" then
+        elseif Navigation.OPTIONS[id] then
             item = {
                 text = row.text,
                 text_func = function()
                     return Navigation.menu_text({
                         text = row.text,
-                        mandatory = Navigation.option(row.id, self:setting(row.id)).label,
+                        mandatory = Navigation.option(id, self:setting(id)).label,
                     })
                 end,
-                sub_item_table = self:wordwiseChoiceMenu(row.id),
+                sub_item_table = self:wordwiseChoiceMenu(id),
             }
+        elseif row.id == "auto_technical" then
+            item = self:toggleItem(row, "auto_hint_technical", 0)
+        elseif row.id == "auto_subject" then
+            item = self:toggleItem(row, "auto_hint_subject", 0)
+        elseif row.id == "auto_awl" then
+            item = self:toggleItem(row, "auto_hint_awl", 1)
         elseif row.id == "resume" then
             item = self:toggleItem(row, "reopen_known", 1)
         end
@@ -1202,8 +1206,9 @@ function LexiRead:reviewSettingsMenu()
                 callback = function() self:changeSetting("review_dictionary", name) end,
             }
         end
+        local help = _("Use this dictionary for full review answers.")
         for _, row in ipairs(rows) do
-            Help.attach(row, row.text, _("Use this dictionary for full review answers."))
+            Help.attach(row, row.text, help)
         end
         return rows
     end

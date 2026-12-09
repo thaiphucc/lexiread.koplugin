@@ -27,6 +27,10 @@ the daily limit or an empty queue separately.
 | `review_show_hint` | off | Show the short hint above the full answer when it is non-empty and different from the definition. |
 | `review_card_mode` | Show answer | `Recall first` hides the entry until **Show answer** is tapped, then shows the grade buttons. |
 
+Selecting a dictionary prepares its full entries for earlier lookups. If it
+lacks an entry, Review uses an available saved definition. The dictionary
+selected in Word Wise still supplies the short definitions on the page.
+
 ## Intervals
 
 | Key | Default | Meaning |

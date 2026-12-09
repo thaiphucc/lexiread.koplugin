@@ -26,44 +26,31 @@ local function open()
     return connection
 end
 
-local function fetch(word, sql)
-    local key = type(word) == "string" and word:lower() or ""
-    if key == "" then return end
-    local conn = open()
-    if not conn then return end
-    local stmt = statements[sql]
-    if not stmt then
-        stmt = conn:prepare(sql)
-        statements[sql] = stmt
-    end
-    local ok, row = pcall(function()
-        stmt:reset():clearbind():bind(key)
-        return stmt:step()
-    end)
-    if ok and row then return row[1] end
-end
-
 function Hints.lookup(word)
     local key = type(word) == "string" and word:lower() or ""
     if key == "" then return end
     local cached = cache[key]
     if cached ~= nil then return cached or nil end
-    local result = fetch(key,
-        "SELECT short_def FROM entries WHERE word = ?1 COLLATE NOCASE LIMIT 1;")
-    if result and HintQuality.code(key, result) then result = nil end
+    local conn = open()
+    if not conn then return end
+    local stmt = statements.lookup
+    if not stmt then
+        stmt = conn:prepare("SELECT short_def FROM entries WHERE word = ?1 COLLATE NOCASE LIMIT 1;")
+        statements.lookup = stmt
+    end
+    local ok, rows = pcall(function()
+        stmt:reset():clearbind():bind(key)
+        return stmt:step()
+    end)
+    local result
+    if ok and rows then result = rows[1] end
+    if result and HintQuality.code(key, result) then
+        result = nil
+    end
     if count >= MAX_CACHE then cache = {}; count = 0 end
     cache[key] = result or false
     count = count + 1
     return result
-end
-
--- The bundled glossary's 1-5 frequency band: 1 is the hardest vocabulary and
--- 5 the easiest. Keep it separate from the gloss so automatic hints can use a
--- transparent level rather than inferring difficulty from labels alone.
-function Hints.difficulty(word)
-    local value = fetch(word,
-        "SELECT difficulty FROM entries WHERE word = ?1 COLLATE NOCASE LIMIT 1;")
-    return value and tonumber(value) or nil
 end
 
 function Hints.close()

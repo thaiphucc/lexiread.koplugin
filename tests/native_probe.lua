@@ -473,6 +473,35 @@ local function run()
     session.list:onClose()
     assert(not plugin.review_session, "Closing Review must end its session")
 
+    if dictionary_name == "en-en" then
+        local other_source = plugin:defaultReviewDictionary() == "GNU GCIDE Test"
+            and "Princeton WordNet Test" or "GNU GCIDE Test"
+        local review_menu = plugin:reviewSettingsMenu()
+        local answer_menu = assert(rowFor(review_menu, _("Answer")))
+        local source_item = assert(rowFor(answer_menu.sub_item_table, _("Answer dictionary")))
+        local source_menu = source_item.sub_item_table_func()
+        local old_source = select(2, store:reviewEntry(WORD, other_source))
+        assert(old_source ~= other_source, "The alternate entry should require a backfill")
+        assert(rowFor(source_menu, other_source), "A second StarDict fixture is required").callback()
+        local entry = waitFor("alternate definition backfill", 5, function()
+            local text, source = store:reviewEntry(WORD, other_source)
+            if source == other_source then return text end
+        end)
+        local alternate_review = Review.show(plugin)
+        local alternate_answer = openDue(alternate_review)
+        local escaped = require("util").htmlEscape(entry):gsub("\n", "<br/>")
+        assert(alternate_answer.text:find(escaped, 1, true),
+            "Review must display the complete entry from the selected dictionary")
+        assert(plugin:hintDictionary() == dictionary_name and plugin:hintFor(WORD),
+            "Changing the Review source must retain the on-page source and its hint")
+        screenshot("10-review-alternate-dictionary")
+        assert(buttonByText(alternate_answer, _("Back to Review"))).callback()
+        alternate_review.list:onClose()
+        assert(rowFor(source_menu, _("Follow Word Wise"))).callback()
+        waitFor("definition source settled", 5, function() return not plugin.definition_job end)
+        logger.info("LEXIREAD NATIVE CHECK", "independent Review and Word Wise dictionary sources")
+    end
+
     local original_limit = plugin:setting("review_new_per_day", 7)
     plugin:changeSetting("review_new_per_day", 2) -- index 2 = 1/day
     assert(plugin:reviewSettings().new_per_day == 1, "Native setting must resolve its index")
@@ -581,7 +610,7 @@ local function run()
     -- no word mark. One line may carry only one automatic hint, so select the
     -- actual rendered candidate rather than assuming a particular word.
     plugin:changeSetting("auto_hints", 1)
-    plugin:changeSetting("auto_hint_level", 4)
+    plugin:changeSetting("auto_hint_density", 3)
     plugin:changeSetting("hint_spacing", 1)
     ui.font:onSetLineSpace(175)
     local previous_auto_row = store:getWord("ubiquitous")

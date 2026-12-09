@@ -21,19 +21,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends lua5.1
           lua5.1 tests/quality/context.lua "$PWD"
-          set +e
-          output="$(lua5.1 tests/quality/context_anchored.lua "$PWD" 2>&1)"
-          status=$?
-          set -e
-          printf '%s\n' "$output"
-          if [[ $status -eq 3 ]]; then
-            printf '::warning::%s\n' "$output"
-          elif [[ $status -ne 0 ]]; then
-            exit "$status"
-          fi
+          lua5.1 tests/quality/context_anchored.lua "$PWD"
+          lua5.1 -e 'package.path = "./lexiread.koplugin/?.lua;" .. package.path' tests/auto_hints.lua
+          TZ=America/New_York lua5.1 -e 'package.path = "./lexiread.koplugin/?.lua;" .. package.path' tests/schedule.lua
       - name: Check harness syntax
         run: |
-          bash -n tests/windows.sh tests/quality/run.sh
+          bash -n tests/windows.sh
+          bash -n tests/quality/run.sh
           python3 -m py_compile tools/*.py tests/*.py
       - name: Verify the installable ZIP
         run: |
