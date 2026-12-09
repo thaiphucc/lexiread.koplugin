@@ -6,6 +6,7 @@ local UIManager = require("ui/uimanager")
 local _ = require("gettext")
 local N_ = _.ngettext
 
+local Help = require("lexiread/help")
 local Library = require("lexiread/library")
 local ListChrome = require("lexiread/listchrome")
 local LookupList = require("lexiread/lookuplist")
@@ -32,6 +33,9 @@ local function wordItem(plugin, row, refresh, close)
     return {
         text = row.label, bold = true,
         mandatory = T(N_("%1 lookup ›", "%1 lookups ›", row.lookups), row.lookups),
+        help_title = row.label,
+        help_body = _("Tap to open this word's profile. Long-press for this help or to open its lookup history."),
+        hold_label = _("Open history"),
         callback = function()
             plugin:run(function()
                 Library.showProfile(plugin, row.key, refresh, { back_text = _("Back"), close_parent = close })
@@ -186,8 +190,7 @@ function BookStats.show(plugin)
             end
         end,
         onMenuHold = function(_, item)
-            if item.hold_callback then item.hold_callback() end
-            return true
+            return Help.onMenuHold(item)
         end,
     }
     refresh()

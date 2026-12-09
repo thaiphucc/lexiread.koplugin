@@ -36,6 +36,12 @@ function hints.lookup(key)
     if key == "analysis" then return "a detailed examination" end
     if key == "distribution" then return "the act of distributing" end
 end
+function hints.difficulty(key)
+    if key == "argument" then return 5 end
+    if key == "conundrum" then return 2 end
+    if key == "analysis" then return 2 end
+    if key == "distribution" then return 4 end
+end
 function hints.close() end
 local hub = { shown = 0 }
 function hub.show(plugin) hub.shown = hub.shown + 1; return true end
@@ -187,8 +193,8 @@ assert(plugin:buildAutoHints(), "Automatic hints must build with another definit
 local fallback = assert(plugin:autoHintFor("analysis"),
     "An untracked word must fall back to the bundled concise glossary")
 assert(fallback ~= "", "An eligible word must have a concise hint")
-assert(plugin:autoHintFor("conundrum") == nil,
-    "A matching glossary definition without Longman difficulty labels is manual-only")
+assert(plugin:autoHintFor("conundrum"),
+    "A bundled-glossary difficulty can make an unlabelled word automatic")
 settings.auto_hint_density = nil
 plugin.auto_hints = nil
 hint_setting = "lexiread-hints"
@@ -236,11 +242,11 @@ plugin.menuState = function() return { due = 0, waiting = 0, words = 0, has_docu
 plugin:addToMainMenu(items)
 assert(items.lexiread and items.lexiread.sub_item_table_func, "The native LexiRead entry must open a submenu")
 local sections = items.lexiread.sub_item_table_func()
-assert(sections[1].id == "review" and sections[3].id == "book")
-assert(sections[4].sub_item_table_func and sections[5].sub_item_table_func and sections[6].sub_item_table_func,
+assert(sections[1].id == "review" and sections[2].id == "review_settings" and sections[4].id == "book")
+assert(sections[5].sub_item_table_func and sections[6].sub_item_table_func and sections[7].sub_item_table_func,
     "Submenus must be created lazily when opened")
 assert(hub.shown == 0, "The native menu must not open a floating dialog")
-local wordwise = sections[4].sub_item_table_func()
+local wordwise = sections[5].sub_item_table_func()
 local auto
 for _, row in ipairs(wordwise) do if row.id == "auto" then auto = row end end
 assert(auto, "Automatic hints group missing from Word Wise")
@@ -252,12 +258,11 @@ local function autoItem(id)
 end
 local autoShow = assert(autoItem("auto_show"), "Show automatic hints missing")
 assert(autoShow.checked_func() == true)
-assert(autoItem("auto_hint_density").text_func():find("Word difficulty", 1, true))
-assert(autoItem("auto_technical").checked_func() == false)
-assert(autoItem("auto_subject").checked_func() == false)
-assert(autoItem("auto_awl").checked_func() == true)
-autoItem("auto_technical").callback()
-assert(autoItem("auto_technical").checked_func() == true)
+assert(autoItem("auto_hint_level").text_func():find("Word difficulty", 1, true))
+assert(autoItem("auto_hint_specialized").text_func():find("Technical, academic and subject terms", 1, true))
+assert(autoItem("auto_hint_specialized").text_func():find("Include from Rare words", 1, true))
+autoItem("auto_hint_specialized").sub_item_table[3].callback()
+assert(autoItem("auto_hint_specialized").text_func():find("Exclude", 1, true))
 autoShow.callback()
 assert(autoShow.checked_func() == false)
 assert(auto.text_func():find("Off", 1, true), auto.text_func())
@@ -329,5 +334,5 @@ plugin.ui = nil
 assert(plugin:showLexiReadMenu() == true)
 assert(hub.shown == 1, "No native menu API must retain the Hub fallback")
 
-for name, module in pairs(saved) do package.loaded[name] = module end
+for _, name in ipairs(modules) do package.loaded[name] = saved[name] end
 print("Main behavior tests passed")

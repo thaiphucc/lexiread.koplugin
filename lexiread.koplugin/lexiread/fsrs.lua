@@ -50,9 +50,10 @@ local function nextStability(stability, difficulty, elapsed_days, rating)
     return stability * (1 + gain)
 end
 
-function FSRS.schedule(card, rating, now)
+function FSRS.schedule(card, rating, now, options)
     assert(rating == AGAIN or rating == HARD or rating == GOOD or rating == EASY,
         "Invalid LexiRead review rating")
+    options = options or {}
 
     local stability, difficulty
     if card.reviews == 0 then
@@ -69,10 +70,16 @@ function FSRS.schedule(card, rating, now)
     stability = clamp(stability, MIN_STABILITY, MAX_STABILITY)
     difficulty = clamp(difficulty, 1, 10)
 
-    -- At the fixed 90% target, the forgetting curve reaches the target at stability days.
-    -- Use whole 24-hour intervals without fuzz. Again uses a single local 10-minute step.
-    -- A card reviewed within 24 hours then uses the short-term memory update.
-    local delay = rating == AGAIN and RETRY_DELAY or math.max(1, math.floor(stability + 0.5)) * DAY
+    -- At the default 90% target, the forgetting curve reaches the target at
+    -- stability days. Other targets scale only the interval, not memory state.
+    local retention = clamp(tonumber(options.retention) or 0.9, 0.5, 0.99)
+    local target_factor = retention ^ (-1 / w[20]) - 1
+    local days = math.max(1, math.floor(stability * factor / target_factor + 0.5))
+    if options.max_interval then
+        days = math.min(days, math.max(1, tonumber(options.max_interval) or days))
+    end
+    local delay = rating == AGAIN and (tonumber(options.again_seconds) or RETRY_DELAY)
+        or days * DAY
     return { due_at = now + delay, stability = stability, difficulty = difficulty }
 end
 

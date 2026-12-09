@@ -250,6 +250,19 @@ function LexiRead:reviewDictionary()
     return self:defaultReviewDictionary()
 end
 
+function LexiRead:reviewDictionary()
+    local override = self:setting("review_dictionary", "")
+    if override ~= "" then
+        local dictionary = self.dictionary or self.ui and self.ui.dictionary
+        for _, name in ipairs(dictionary and dictionary.enabled_dict_names or {}) do
+            if name == override then return override end
+        end
+    end
+    local source = self:hintDictionary()
+    if source and source ~= Hints.SOURCE then return source end
+    return self:defaultReviewDictionary()
+end
+
 function LexiRead:hintFor(key)
     local source = self:hintDictionary()
     if not source then return end
@@ -454,12 +467,46 @@ function LexiRead:metadataAvailable()
 end
 
 function LexiRead:autoHintSettings()
+    local legacy_level = ({ 2, 3, 4 })[self:setting("auto_hint_density", 2)] or 3
+    local legacy_specialized = 1
+    if self:setting("auto_hint_technical", 0) == 1
+        or self:setting("auto_hint_subject", 0) == 1 then
+        legacy_specialized = 2
+    elseif self:setting("auto_hint_awl", 1) == 0 then
+        legacy_specialized = 3
+    end
     return {
-        mode = self:setting("auto_hint_density", 2),
-        technical = self:setting("auto_hint_technical", 0),
-        subject = self:setting("auto_hint_subject", 0),
-        awl = self:setting("auto_hint_awl", 1),
+        level = self:setting("auto_hint_level", legacy_level),
+        specialized = self:setting("auto_hint_specialized", legacy_specialized),
     }
+end
+
+function LexiRead:reviewSettings()
+    local new_per_day = self:setting("review_new_per_day", nil)
+    if new_per_day == nil then new_per_day = Schedule.NEW_PER_DAY end
+    return {
+        new_per_day = new_per_day,
+        day_start = self:setting("review_day_start", 0),
+        order = self:setting("review_order", 1),
+        session_size = self:setting("review_session_size", 0),
+        dictionary = self:setting("review_dictionary", ""),
+        show_context = self:setting("review_show_context", 1),
+        show_dictionary = self:setting("review_show_dictionary", 1),
+        show_hint = self:setting("review_show_hint", 0),
+        card_mode = self:setting("review_card_mode", 1),
+        retention = self:setting("review_target_retention", 0.90),
+        max_interval = self:setting("review_max_interval", 36500),
+        again_seconds = (self:setting("review_again_minutes", 10)) * 60,
+        undo_depth = self:setting("review_undo_depth", 1),
+        show_intervals = self:setting("review_show_intervals", 1),
+    }
+end
+local function autoHintLevel(surface, canonical)
+    local level = Hints.difficulty(surface)
+    if not level and canonical and canonical ~= surface then
+        level = Hints.difficulty(canonical)
+    end
+    return level
 end
 
 function LexiRead:buildAutoHints()
@@ -471,33 +518,38 @@ function LexiRead:buildAutoHints()
         return
     end
     local path = Metadata.path(self.plugin_root)
-    if not Metadata.available(path) then
-        self.auto_hints = nil
-        return
-    end
-    local data = Metadata.load(path)
-    if not data then
-        self.auto_hints = nil
-        return
-    end
+    local metadata_available = Metadata.available(path)
+    if metadata_available then Metadata.load(path) end
     local settings = self:autoHintSettings()
     local resolved = {}
     local lookup = function(surface)
         if type(surface) ~= "string" or surface == "" then return end
         local cached = resolved[surface]
         if cached ~= nil then return cached or nil end
-        local row, canonical = Metadata.lookup(path, surface)
+        local row, canonical
+        if metadata_available then row, canonical = Metadata.lookup(path, surface) end
+        canonical = canonical or row and row.word
+        local difficulty = autoHintLevel(surface, canonical)
         local record
-        if row then
-            local policy = AutoHints.classify(row, settings)
-            if policy then
-                record = {
-                    key = surface, canonical = canonical or row.word,
-                    tier = policy.tier, freq = policy.freq,
-                    communication = policy.communication,
-                    awl = policy.awl, style = policy.style,
-                }
-            end
+        local policy = AutoHints.classify({
+            word = surface, difficulty = difficulty,
+            w_level = row and row.w_level,
+            s_level = row and row.s_level,
+            communication = row and row.communication,
+            awl = row and row.awl or 0,
+            technical = row and row.technical or 0,
+            subject = row and row.subject or 0,
+            domain_all = row and row.domain_all or 0,
+            style = row and row.style or 0,
+            length = row and row.length or #surface,
+        }, settings)
+        if policy then
+            record = {
+                key = surface, canonical = canonical or surface,
+                level = policy.level, tier = policy.tier, freq = policy.freq,
+                communication = policy.communication,
+                awl = policy.awl, style = policy.style,
+            }
         end
         resolved[surface] = record or false
         return record
@@ -529,6 +581,7 @@ function LexiRead:buildAutoHints()
     }
     return self.auto_hints
 end
+
 
 function LexiRead:refreshOverlay(redraw)
     if not self.overlay then return end
@@ -727,39 +780,50 @@ function LexiRead:dictionaryMenu()
 end
 
 function LexiRead:lexireadHubItems()
+    local Help = require("lexiread/help")
     local state = self:menuState()
     local model = Navigation.root(state)
     local items = {}
-    local function add(id, text, callback, enabled, separator)
-        items[#items + 1] = {
-            id = id, text = text, callback = callback,
+    local function add(row, callback, enabled, separator)
+        local item = {
+            id = row.id, text = Navigation.menu_text(row), callback = callback,
             enabled = enabled ~= false, separator = separator,
         }
+        items[#items + 1] = Help.attach(item, row.text, row.help_body)
     end
     for row_index, row in ipairs(model) do
         if row.id == "review" then
-            add(row.id, Navigation.menu_text(row), function()
-                require("lexiread/review").show(self)
-            end)
+            add(row, function() require("lexiread/review").show(self) end)
+        elseif row.id == "review_settings" then
+            local item = Help.attach({
+                id = row.id, text = row.text,
+                sub_item_table_func = function() return self:reviewSettingsMenu() end,
+            }, row.text, row.help_body)
+            items[#items + 1] = item
         elseif row.id == "words" then
-            add(row.id, Navigation.menu_text(row), function()
-                Library.show(self)
-            end)
+            add(row, function() Library.show(self) end)
         elseif row.id == "book" then
-            add(row.id, Navigation.menu_text(row), function()
-                require("lexiread/bookstats").show(self)
-            end, row.enabled, true)
+            add(row, function() require("lexiread/bookstats").show(self) end, row.enabled, true)
         elseif row.id == "wordwise" then
-            items[#items + 1] = { id = row.id, text = Navigation.menu_text(row),
-                sub_item_table_func = function() return self:wordwiseMenu(row.children) end }
+            local item = Help.attach({
+                id = row.id, text = Navigation.menu_text(row),
+                sub_item_table_func = function() return self:wordwiseMenu(row.children) end,
+            }, row.text, row.help_body)
+            items[#items + 1] = item
         elseif row.id == "history" then
-            items[#items + 1] = { id = row.id, text = row.text,
-                sub_item_table_func = function() return self:historyMenu(row.children) end }
+            local item = Help.attach({
+                id = row.id, text = row.text,
+                sub_item_table_func = function() return self:historyMenu(row.children) end,
+            }, row.text, row.help_body)
+            items[#items + 1] = item
         elseif row.id == "about" then
-            items[#items + 1] = { id = row.id, text = row.text,
+            local item = Help.attach({
+                id = row.id, text = row.text,
                 sub_item_table_func = function()
                     return require("lexiread/update/ui").aboutMenu(self)
-                end }
+                end,
+            }, row.text, row.help_body)
+            items[#items + 1] = item
         end
     end
     for _, item in ipairs(items) do
@@ -822,8 +886,12 @@ end
 function LexiRead:reviewDueCount()
     local now = os.time()
     return self:run(function()
-        return self:database():dueCount(now, Schedule.startOfDay(now), Schedule.NEW_PER_DAY)
+        return self:database():dueCount(now, self:reviewStartOfDay(now), self:reviewSettings().new_per_day)
     end) or 0
+end
+
+function LexiRead:reviewStartOfDay(now)
+    return Schedule.startOfDay(now, self:setting("review_day_start", 0))
 end
 
 function LexiRead:newCardsWaiting()
@@ -859,14 +927,17 @@ function LexiRead:menuState()
         mark_style = self:setting("overlay_style", 1),
         reopen_known = self:setting("reopen_known", 1),
         auto_hints = self:setting("auto_hints", 1),
-        auto_density = self:setting("auto_hint_density", 2),
-        auto_technical = self:setting("auto_hint_technical", 0),
-        auto_subject = self:setting("auto_hint_subject", 0),
-        auto_awl = self:setting("auto_hint_awl", 1),
+        auto_level = self:autoHintSettings().level,
+        auto_specialized = self:autoHintSettings().specialized,
+        review_new_per_day = self:reviewSettings().new_per_day,
+        review_card_mode = self:reviewSettings().card_mode,
+        review_target_retention = self:reviewSettings().retention,
+        review_undo_depth = self:reviewSettings().undo_depth,
         metadata_available = self:metadataAvailable(),
         history_imported = self:setting("history_imported", 0) == 1,
     }
 end
+
 
 function LexiRead:wordwiseState()
     return Navigation.wordwise_state({
@@ -883,10 +954,8 @@ function LexiRead:wordwiseSettingsState()
         book_line_spacing = self:bookLineSpacing(),
         overlay_underline = self:setting("overlay_underline", 1),
         auto_hints = self:setting("auto_hints", 1),
-        auto_density = self:setting("auto_hint_density", 2),
-        auto_technical = self:setting("auto_hint_technical", 0),
-        auto_subject = self:setting("auto_hint_subject", 0),
-        auto_awl = self:setting("auto_hint_awl", 1),
+        auto_level = self:autoHintSettings().level,
+        auto_specialized = self:autoHintSettings().specialized,
         metadata_available = self:metadataAvailable(),
     }
 end
@@ -1066,29 +1135,25 @@ function LexiRead:wordwiseMenu(rows)
             }
         elseif row.id == "auto_show" then
             item = self:toggleItem(row, "auto_hints", 1)
-        elseif Navigation.OPTIONS[id] then
+        elseif row.id == "auto_hint_level" or row.id == "auto_hint_specialized" then
             item = {
                 text = row.text,
                 text_func = function()
                     return Navigation.menu_text({
                         text = row.text,
-                        mandatory = Navigation.option(id, self:setting(id)).label,
+                        mandatory = Navigation.option(row.id, self:setting(row.id)).label,
                     })
                 end,
-                sub_item_table = self:wordwiseChoiceMenu(id),
+                sub_item_table = self:wordwiseChoiceMenu(row.id),
             }
-        elseif row.id == "auto_technical" then
-            item = self:toggleItem(row, "auto_hint_technical", 0)
-        elseif row.id == "auto_subject" then
-            item = self:toggleItem(row, "auto_hint_subject", 0)
-        elseif row.id == "auto_awl" then
-            item = self:toggleItem(row, "auto_hint_awl", 1)
         elseif row.id == "resume" then
             item = self:toggleItem(row, "reopen_known", 1)
         end
         if item then
             item.id = id
-            item.help_text = row.help_text
+            item.help_text = row.help_text or row.help_body
+            item.help_title = row.text
+            item.help_body = row.help_body
             item.enabled_func = function()
                 return Navigation.wordwise_enabled(self:wordwiseSettingsState(), id)
             end
@@ -1097,12 +1162,115 @@ function LexiRead:wordwiseMenu(rows)
     end
     return menu
 end
+function LexiRead:reviewSettingsMenu()
+    local Help = require("lexiread/help")
+    local menu = {}
+    local function attach(item, row)
+        item.help_title = row.text
+        item.help_body = row.help_body
+        return item
+    end
+    local function choiceMenu(key)
+        local rows = {}
+        for index, option in ipairs(Navigation.OPTIONS[key]) do
+            rows[index] = {
+                text = option.label, radio = true, keep_open = true,
+                checked_func = function()
+                    return Navigation.option(key, self:setting(key)) == option
+                end,
+                callback = function() self:changeSetting(key, index) end,
+            }
+        end
+        return rows
+    end
+    local function toggle(key)
+        return {
+            keep_open = true,
+            checked_func = function() return self:setting(key, 1) == 1 end,
+            callback = function() self:changeSetting(key, 1 - self:setting(key, 1)) end,
+        }
+    end
+    local function dictionaryMenu()
+        local rows = {{
+            text = _("Follow Word Wise"), keep_open = true,
+            checked_func = function() return self:setting("review_dictionary", "") == "" end,
+            callback = function() self:changeSetting("review_dictionary", "") end,
+        }}
+        local dictionary = self.dictionary or self.ui and self.ui.dictionary
+        for _, name in ipairs(dictionary and dictionary.enabled_dict_names or {}) do
+            rows[#rows + 1] = {
+                text = name, keep_open = true,
+                checked_func = function() return self:setting("review_dictionary", "") == name end,
+                callback = function() self:changeSetting("review_dictionary", name) end,
+            }
+        end
+        return rows
+    end
+    for _, row in ipairs(Navigation.review_rows(self:menuState())) do
+        local group = row
+        if row.children then
+            menu[#menu + 1] = attach({
+                text = row.text,
+                text_func = function()
+                    return Navigation.menu_text({
+                        text = group.text,
+                        mandatory = Navigation.option(
+                            group.id == "review_daily" and "review_new_per_day"
+                            or group.id == "review_answer" and "review_card_mode"
+                            or group.id == "review_intervals" and "review_target_retention"
+                            or "review_undo_depth", self:setting(
+                            group.id == "review_daily" and "review_new_per_day"
+                            or group.id == "review_answer" and "review_card_mode"
+                            or group.id == "review_intervals" and "review_target_retention"
+                            or "review_undo_depth")).label,
+                    })
+                end,
+                sub_item_table = (function()
+                    local children = {}
+                    for _, child in ipairs(group.children) do
+                        local entry = child
+                        local item
+                        if entry.id == "review_dictionary" then
+                            item = { text = entry.text, sub_item_table_func = dictionaryMenu }
+                        elseif entry.id == "review_show_context" then
+                            item = toggle("review_show_context")
+                        elseif entry.id == "review_show_dictionary" then
+                            item = toggle("review_show_dictionary")
+                        elseif entry.id == "review_show_hint" then
+                            item = toggle("review_show_hint")
+                        elseif entry.id == "review_show_intervals" then
+                            item = toggle("review_show_intervals")
+                        else
+                            item = {
+                                text = entry.text,
+                                text_func = function()
+                                    return Navigation.menu_text({
+                                        text = entry.text,
+                                        mandatory = Navigation.option(entry.id, self:setting(entry.id)).label,
+                                    })
+                                end,
+                                sub_item_table = choiceMenu(entry.id),
+                            }
+                        end
+                        item.text = entry.text
+                        item.help_title = entry.text
+                        item.help_body = entry.help_body
+                        children[#children + 1] = item
+                    end
+                    return children
+                end)(),
+            }, group)
+        end
+    end
+    return menu
+end
 
 function LexiRead:historyMenu(rows)
     local menu = {}
     for row_index, row in ipairs(rows) do
+        local item
         if row.id == "import" then
-            menu[#menu + 1] = {
+            item = {
                 text = row.text,
                 text_func = function()
                     return self:setting("history_imported", 0) == 1
@@ -1113,12 +1281,17 @@ function LexiRead:historyMenu(rows)
                 callback = function() self:run(function() self:importHistory() end, true) end,
             }
         elseif row.id == "build" then
-            menu[#menu + 1] = {
+            item = {
                 text = row.text,
                 keep_open = true,
                 enabled_func = function() return self.document ~= nil end,
                 callback = function() self:run(function() self:prepareDefinitions(true) end, true) end,
             }
+        end
+        if item then
+            item.help_title = row.text
+            item.help_body = row.help_body
+            menu[#menu + 1] = item
         end
     end
     return menu

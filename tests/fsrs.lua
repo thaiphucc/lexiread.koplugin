@@ -52,3 +52,23 @@ local invalid_state, state_error = pcall(FSRS.schedule, { reviews = 1 }, 3, NOW)
 assert(not invalid_state and state_error:find("Invalid memory state", 1, true), "reviewed card requires memory state")
 
 print(string.format("FSRS-6: %d reference vectors and 2 invalid-input checks passed", #vectors))
+-- Options must be opt-in: defaults preserve the published vectors above.
+local baseline = FSRS.schedule({ reviews = 0 }, 3, NOW)
+local explicit_defaults = FSRS.schedule({ reviews = 0 }, 3, NOW, {})
+assert(explicit_defaults.due_at == baseline.due_at
+    and explicit_defaults.stability == baseline.stability
+    and explicit_defaults.difficulty == baseline.difficulty)
+
+local shorter = FSRS.schedule({ reviews = 0 }, 3, NOW, { retention = 0.80 })
+assert(shorter.stability == baseline.stability and shorter.difficulty == baseline.difficulty,
+    "Target retention must not change the memory state")
+assert(shorter.due_at < baseline.due_at, "A lower retention target shortens the interval")
+
+local capped = FSRS.schedule({ reviews = 0 }, 3, NOW, { max_interval = 1 })
+assert(capped.due_at == NOW + DAY, "The maximum interval caps only the due date")
+assert(capped.stability == baseline.stability, "The maximum interval leaves stability intact")
+
+local retry = FSRS.schedule({ reviews = 0 }, 1, NOW, { again_seconds = 300 })
+assert(retry.due_at == NOW + 300, "Again delay is configurable")
+
+print("FSRS options tests passed")

@@ -53,18 +53,6 @@ local long_event = Lookup.fromSelection(long_ui, dictionary, 102, "conundrum", t
 assert(long_event.excerpt == "Another reader understood the conundrum immediately.", long_event.excerpt)
 assert(long_event.title == "LexiRead Test Two" and long_event.chapter == "Chapter 1")
 
-local anchored_context = type(Context.hasWord) == "function"
-if anchored_context then
-    local repeated_fallback = Lookup.fromInline({
-        document = {
-            file = "/books/reading.epub",
-            getSelectedWordContext = function()
-                return "We passed the bank before noon. Later we came to the", "of the river at dusk."
-            end,
-        },
-    }, 103, { text = "bank", pos0 = "selected", pos1 = "end" })
-    assert(repeated_fallback.excerpt == "Later we came to the bank of the river at dusk.", repeated_fallback.excerpt)
-end
 
 local austen = 'The room was quiet. Mr. Bingley said, “What a curious consequence!” Then he left.'
 assert(Context.sentence(austen, "curious") == 'Mr. Bingley said, “What a curious consequence!”')
@@ -76,14 +64,6 @@ assert(Context.preview("Every word has a place.", function(text) return #text <=
 assert(Context.preview("A gentleman was standing in the room.", function(text) return #text <= 22 end)
     == "A gentleman was…")
 assert(Context.preview("Looooooooooooooooong word", function(text) return #text <= 12 end) == "…")
-if anchored_context then
-    local repeat_node = "Édouard found a curious shell. Later he faced a curious consequence."
-    local second_byte = assert(repeat_node:find("curious consequence", 1, true))
-    local node_event = Lookup.fromInline({
-        document = { file = "/books/austen.epub", getTextFromXPointer = function() return repeat_node end },
-    }, 103, { text = "curious", pos0 = "node." .. (second_byte - 2), pos1 = "node.52" })
-    assert(node_event.excerpt == "Later he faced a curious consequence.", node_event.excerpt)
-end
 
 local entries = {
     { dictionary = "Other", dict = "Other", word = "conundrum", definition = "wrong source" },

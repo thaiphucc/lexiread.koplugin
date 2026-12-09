@@ -39,5 +39,9 @@ assert(row and row.word == "argument" and canonical == "argument",
     "An inflected form must resolve to its metadata headword")
 assert(Metadata.lookup(nil, "definitely-not-a-longman-word") == nil)
 assert(Metadata.lookup(nil, "Argument"), "Lookup must be case-insensitive")
+assert(select(2, Metadata.lookup(nil, "insulated")) == "insulate",
+    "Inflected forms must resolve to the headword that carries the difficulty")
+assert(select(2, Metadata.lookup(nil, "refutation")) == "refute",
+    "Derived forms must resolve to their headword")
 
 print("Metadata tests passed")

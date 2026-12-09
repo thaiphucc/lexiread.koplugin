@@ -11,10 +11,83 @@ Navigation.HINT_SPACING = {
 }
 Navigation.DEFAULT_HINT_SPACING = 2
 Navigation.OPTIONS = {
-    auto_hint_density = {
-        { label = _("Rare academic words") },
+    auto_hint_level = {
+        { label = _("Only hardest") },
+        { label = _("Rare words") },
         { label = _("Balanced") },
-        { label = _("Broader support") },
+        { label = _("More words") },
+        { label = _("All levels") },
+        default = 3,
+    },
+    auto_hint_specialized = {
+        { label = _("Include from Rare words") },
+        { label = _("Always include") },
+        { label = _("Exclude") },
+        default = 1,
+    },
+    review_new_per_day = {
+        { label = _("Off"), value = 0 },
+        { label = "5", value = 5 },
+        { label = "10", value = 10 },
+        { label = "20", value = 20 },
+        { label = "30", value = 30 },
+        { label = "50", value = 50 },
+        { label = "100", value = 100 },
+        { label = _("No limit"), value = -1 },
+        default = 4,
+    },
+    review_day_start = {
+        { label = _("Midnight"), value = 0 },
+        { label = _("3 AM"), value = 3 },
+        { label = _("4 AM"), value = 4 },
+        { label = _("5 AM"), value = 5 },
+        default = 1,
+    },
+    review_order = {
+        { label = _("Due first"), value = 1 },
+        { label = _("New words first"), value = 2 },
+        { label = _("Oldest due first"), value = 3 },
+        default = 1,
+    },
+    review_session_size = {
+        { label = _("All due"), value = 0 },
+        { label = "10", value = 10 },
+        { label = "20", value = 20 },
+        { label = "50", value = 50 },
+        default = 1,
+    },
+    review_card_mode = {
+        { label = _("Show answer"), value = 1 },
+        { label = _("Recall first"), value = 2 },
+        default = 1,
+    },
+    review_target_retention = {
+        { label = "80%", value = 0.80 },
+        { label = "85%", value = 0.85 },
+        { label = "90%", value = 0.90 },
+        { label = "95%", value = 0.95 },
+        default = 3,
+    },
+    review_max_interval = {
+        { label = _("30 days"), value = 30 },
+        { label = _("90 days"), value = 90 },
+        { label = _("1 year"), value = 365 },
+        { label = _("10 years"), value = 3650 },
+        { label = _("100 years"), value = 36500 },
+        default = 5,
+    },
+    review_again_minutes = {
+        { label = _("5 min"), value = 5 },
+        { label = _("10 min"), value = 10 },
+        { label = _("15 min"), value = 15 },
+        { label = _("30 min"), value = 30 },
+        default = 2,
+    },
+    review_undo_depth = {
+        { label = _("Off"), value = 0 },
+        { label = "1", value = 1 },
+        { label = "3", value = 3 },
+        { label = "5", value = 5 },
         default = 2,
     },
     hint_font = {
@@ -85,13 +158,11 @@ function Navigation.wordwise_enabled(state, id)
     local dictionary = state.dictionary or ""
     if id == "show_hints" then return dictionary ~= "" end
     if id == "position" or id == "hint_spacing" or id == "hint_appearance" or Navigation.OPTIONS[id] then
-        if id == "auto_hint_density" and state.metadata_available == false then return false end
         return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
     end
     if id == "mark_style" then return (state.overlay_underline or 1) ~= 0 end
     if id:match("^auto_") then
         return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
-            and state.metadata_available ~= false
     end
     return true
 end
@@ -108,16 +179,18 @@ function Navigation.wordwise_group_state(state, id)
     if id == "auto" then
         if (state.overlay_hints or 1) == 0 then return _("Definitions off") end
         if (state.dictionary or "") == "" then return _("Choose a dictionary") end
-        if state.metadata_available == false then return _("Metadata missing") end
         if (state.auto_hints or 1) == 0 then return _("Off") end
-        return Navigation.option("auto_hint_density", state.auto_density).label
+        return Navigation.option("auto_hint_level", state.auto_level).label
     end
     return ""
 end
 
 local function wordwise_rows(state)
     local definitions = {
-        { id = "show_hints", text = _("Show definitions"), checked = state.overlay_hints ~= 0 },
+        {
+            id = "show_hints", text = _("Show definitions"), checked = state.overlay_hints ~= 0,
+            help_body = _("Show a short definition above or below words while you read."),
+        },
         {
             id = "position", text = _("Definition position"),
             mandatory = state.hint_position == 2 and _("Below") or _("Above"),
@@ -130,10 +203,11 @@ local function wordwise_rows(state)
         },
         {
             id = "hint_appearance", text = _("Hint appearance"), children = {
-                { id = "hint_font", text = _("Font") },
-                { id = "hint_font_size", text = _("Text size") },
-                { id = "hint_visual_style", text = _("Style") },
+                { id = "hint_font", text = _("Font"), help_body = _("Choose the font used for hints.") },
+                { id = "hint_font_size", text = _("Text size"), help_body = _("Choose the hint size. LexiRead falls back to a smaller size when the preferred one does not fit.") },
+                { id = "hint_visual_style", text = _("Style"), help_body = _("Choose a caret pointing to the word or plain hint text.") },
             },
+            help_body = _("Change the hint font, size, and caret style."),
         },
         {
             id = "book_line_spacing", text = _("Line spacing for this book"),
@@ -142,10 +216,14 @@ local function wordwise_rows(state)
         },
     }
     local marks = {
-        { id = "mark_words", text = _("Mark words I've looked up"), checked = state.overlay_underline ~= 0 },
+        {
+            id = "mark_words", text = _("Mark words I've looked up"), checked = state.overlay_underline ~= 0,
+            help_body = _("Underline or highlight words after you look them up."),
+        },
         {
             id = "mark_style", text = _("Mark style"),
             mandatory = styles[state.mark_style or 1] or styles[1],
+            help_body = _("Choose how looked-up words are marked on the page."),
         },
     }
     local automatic = {
@@ -154,28 +232,25 @@ local function wordwise_rows(state)
             help_text = _("Shows short glosses for words worth learning before you look them up. It never marks or schedules a word; tapping a hint counts as a lookup."),
         },
         {
-            id = "auto_hint_density", text = _("Word difficulty"),
-            mandatory = Navigation.option("auto_hint_density", state.auto_density).label,
-            help_text = _("Choose the range of words that qualify for automatic hints using Longman frequency and communication labels."),
+            id = "auto_hint_level", text = _("Word difficulty"),
+            mandatory = Navigation.option("auto_hint_level", state.auto_level).label,
+            help_text = _("Choose how common a word may be before it gets an automatic hint. Rare words is level 2; Balanced is level 3; All levels includes everyday words. The bundled glossary supplies levels 1-5."),
         },
         {
-            id = "auto_technical", text = _("Technical terms"), checked = state.auto_technical == 1,
-            help_text = _("Include words whose senses are all labelled technical. Off by default."),
-        },
-        {
-            id = "auto_subject", text = _("Subject-specific terms"), checked = state.auto_subject == 1,
-            help_text = _("Include words whose senses are all labelled for a subject such as law, medicine, or biology. Off by default."),
-        },
-        {
-            id = "auto_awl", text = _("Prioritize Academic Word List"), checked = state.auto_awl ~= 0,
-            help_text = _("Gives academic words priority within your difficulty setting."),
+            id = "auto_hint_specialized", text = _("Technical, academic and subject terms"),
+            mandatory = Navigation.option("auto_hint_specialized", state.auto_specialized).label,
+            help_text = _("Choose how to treat specialized vocabulary. Include from Rare words makes these terms eligible at level 2 and above; Always include uses the word's own level; Exclude leaves them out."),
         },
     }
     local rows = {
-        { id = "show_wordwise", text = _("Show Word Wise"), checked = state.overlay_enabled ~= 0 },
+        {
+            id = "show_wordwise", text = _("Show Word Wise"), checked = state.overlay_enabled ~= 0,
+            help_body = _("Turn all LexiRead on-page hints and word marks on or off."),
+        },
         {
             id = "dictionary", text = _("Definition dictionary"),
             mandatory = state.dictionary ~= "" and state.dictionary or _("Choose"),
+            help_body = _("Choose which dictionary supplies short hints and review answers. The built-in glossary works offline."),
         },
         {
             id = "threshold", text = _("Minimum lookups"), mandatory = tostring(state.threshold or 3),
@@ -184,10 +259,12 @@ local function wordwise_rows(state)
         {
             id = "definitions", text = _("Definitions on page"),
             mandatory = Navigation.wordwise_group_state(state, "definitions"), children = definitions,
+            help_body = _("Control whether and how definitions appear on the reading page."),
         },
         {
             id = "marks", text = _("Word marks"),
             mandatory = Navigation.wordwise_group_state(state, "marks"), children = marks,
+            help_body = _("Control marks for words you have looked up."),
         },
         {
             id = "auto", text = _("Automatic hints"),
@@ -197,8 +274,10 @@ local function wordwise_rows(state)
         {
             id = "resume", text = _("Start helping again after a lookup"),
             checked = state.reopen_known ~= 0,
+            help_body = _("When a Known word is looked up again, make it a learning word and resume hints and review cards."),
         },
     }
+
     return rows
 end
 
@@ -208,8 +287,101 @@ local function history_rows(state)
         {
             id = "import", text = imported and _("KOReader history imported") or _("Import KOReader history"),
             enabled = not imported,
+            help_body = _("Import words you looked up in KOReader before using LexiRead. Imported words do not get review cards automatically."),
         },
-        { id = "build", text = _("Build hints from earlier lookups") },
+        {
+            id = "build", text = _("Build hints from earlier lookups"),
+            help_body = _("Create short hints and review cards from lookups already saved in LexiRead."),
+        },
+    }
+end
+
+function Navigation.review_rows(state)
+    local daily = {
+        {
+            id = "review_new_per_day", text = _("New words per day"),
+            help_body = _("Maximum new words introduced each day. Choose Off to stop adding new words, or No limit to review every due word."),
+        },
+        {
+            id = "review_day_start", text = _("New day starts at"),
+            help_body = _("The hour when a new review day begins. Useful if you study after midnight."),
+        },
+        {
+            id = "review_order", text = _("Review order"),
+            help_body = _("Choose whether due words or new words appear first, or mix both by due date."),
+        },
+        {
+            id = "review_session_size", text = _("Words per session"),
+            help_body = _("Stop after this many words and show a session-complete message. All due removes the limit."),
+        },
+    }
+    local answer = {
+        {
+            id = "review_dictionary", text = _("Answer dictionary"),
+            help_body = _("Choose which dictionary supplies full review answers. Follow Word Wise uses the same dictionary as your reading hints."),
+        },
+        {
+            id = "review_show_context", text = _("Reading context"),
+            help_body = _("Show the saved sentence from the book with the answer."),
+        },
+        {
+            id = "review_show_dictionary", text = _("Dictionary name"),
+            help_body = _("Show which dictionary supplied the answer."),
+        },
+        {
+            id = "review_show_hint", text = _("Hint above answer"),
+            help_body = _("Show the short hint above the full answer when one is available."),
+        },
+        {
+            id = "review_card_mode", text = _("Card style"),
+            help_body = _("Show answer displays the full entry immediately. Recall first hides it until you tap Show answer."),
+        },
+    }
+    local intervals = {
+        {
+            id = "review_target_retention", text = _("Target retention"),
+            help_body = _("Higher retention means shorter intervals and more reviews. 90% is the default."),
+        },
+        {
+            id = "review_max_interval", text = _("Maximum interval"),
+            help_body = _("Cap how far ahead a review can be scheduled. Stability is not changed."),
+        },
+        {
+            id = "review_again_minutes", text = _("Again delay"),
+            help_body = _("How soon an Again card comes back during this session."),
+        },
+    }
+    local session = {
+        {
+            id = "review_undo_depth", text = _("Undo steps"),
+            help_body = _("How many grades you can undo in the current review session."),
+        },
+        {
+            id = "review_show_intervals", text = _("Show next interval"),
+            help_body = _("Show the next review delay on the Again, Hard, Good, and Easy buttons."),
+        },
+    }
+    return {
+        {
+            id = "review_daily", text = _("Daily plan"), children = daily,
+            help_body = _("Control how many words enter review and in which order."),
+            mandatory = Navigation.option("review_new_per_day", state.review_new_per_day).label,
+        },
+        {
+            id = "review_answer", text = _("Answer"), children = answer,
+            help_body = _("Choose what the answer side shows."),
+            mandatory = Navigation.option("review_card_mode", state.review_card_mode).label,
+        },
+        {
+            id = "review_intervals", text = _("Intervals"), children = intervals,
+            help_body = _("Tune scheduling without changing the FSRS memory model."),
+            mandatory = Navigation.option("review_target_retention", state.review_target_retention).label,
+        },
+        {
+            id = "review_session", text = _("Session"), children = session,
+            help_body = _("Control undo and grade-button display."),
+            mandatory = Navigation.option("review_undo_depth", state.review_undo_depth).label,
+        },
     }
 end
 
@@ -221,23 +393,38 @@ function Navigation.root(state)
         {
             id = "review", text = _("Review"),
             mandatory = due > 0 and T(_("%1 due"), due) or (waiting > 0 and T(_("%1 waiting"), waiting) or nil),
+            help_body = _("Review words that are due. Grade each answer to schedule the next review."),
+        },
+        {
+            id = "review_settings", text = _("Review settings"),
+            help_body = _("Customize daily limits, answer content, intervals, and undo."),
         },
         {
             id = "words", text = _("My words"),
             mandatory = words > 0 and tostring(words) or nil,
+            help_body = _("Browse every saved word, its status, lookup count, and reading history."),
         },
         {
             id = "book", text = _("This book's lookups"),
             enabled = state.has_document == true,
             mandatory = not state.has_document and _("Open a book") or nil,
+            help_body = _("See lookups from the current book, grouped by chapter and word."),
         },
         {
             id = "wordwise", text = _("Word Wise"), mandatory = Navigation.wordwise_state(state),
             children = wordwise_rows(state),
+            help_body = _("Configure on-page hints, word marks, and automatic vocabulary help."),
         },
-        { id = "history", text = _("History and data"), children = history_rows(state) },
-        { id = "about", text = _("About and updates") },
+        {
+            id = "history", text = _("History and data"), children = history_rows(state),
+            help_body = _("Import KOReader history or build hints and cards from saved lookups."),
+        },
+        {
+            id = "about", text = _("About and updates"),
+            help_body = _("See the installed version, check for updates, and choose whether LexiRead checks once a day."),
+        },
     }
 end
 
 return Navigation
+

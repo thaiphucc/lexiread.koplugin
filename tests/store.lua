@@ -217,6 +217,31 @@ local function testDefinitionsAndReviews()
     due = db:dueCards(200, 200, 1, 10)
     assert(#due == 2 and due[1].key == "alpha" and due[2].key == "gamma")
     assert(db:dueCount(200, 200, 1) == 2)
+
+    -- New cards may be disabled or uncapped, and queue order is selectable.
+    db:setStatus("alpha", "tracked")
+    db:setStatus("beta", "tracked")
+    db:setStatus("gamma", "tracked")
+    assert(db:dueCount(120, 100, 0) == 0, "No new cards are introduced when the limit is zero")
+    assert(#db:dueCards(120, 100, 0, 10) == 0)
+    assert(db:dueCount(120, 100, -1) == 2, "A negative limit means no daily cap")
+    assert(#db:dueCards(120, 100, -1, 10) == 2)
+    local due_first = db:dueCards(200, 100, -1, 10, 0, 1)
+    local new_first = db:dueCards(200, 100, -1, 10, 0, 2)
+    local oldest = db:dueCards(200, 100, -1, 10, 0, 3)
+    assert(due_first[1].key == "alpha", "Default keeps reviewed/due cards first")
+    assert(new_first[1].key == "beta" or new_first[1].key == "gamma",
+        "New-first must put a new card at the front")
+    assert(oldest[1].key == "beta" and oldest[2].key == "gamma" and oldest[3].key == "alpha",
+        "Oldest-first orders all cards by due date")
+    local invalid_order = db:dueCards(200, 100, -1, 10, 0, 99)
+    assert(invalid_order[1].key == due_first[1].key, "Unknown order falls back to due first")
+
+    db:saveDefinition("alpha", source, "First letter\nA second sense", "First letter",
+        "The full entry.\nA second sense.")
+    local entry, dictionary, hint = db:reviewEntry("alpha", source)
+    assert(entry and dictionary == source and hint == "First letter",
+        "Review entries expose the saved short hint")
     db:close()
 end
 

@@ -221,8 +221,11 @@ do
     }
     Library.show(pluginFor(db))
     local library = shown
-    library.opts.onMenuHold(library, assert(byText(library.items, word.label)))
-    assert(shown.title == "Lookups for conundrum", "Holding a word opens history directly")
+    local row = assert(byText(library.items, word.label))
+    assert(row.help_body and row.help_body:find("profile", 1, true), "Hold must expose contextual help")
+    assert(row.hold_callback)
+    row.hold_callback()
+    assert(shown.title == "Lookups for conundrum", "The existing hold action remains available")
     local timeline = shown
     timeline:onClose()
     assert(closed == timeline, "Back from the hold shortcut leaves My words open")

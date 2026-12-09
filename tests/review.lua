@@ -33,26 +33,39 @@ package.loaded["ui/time"] = { now = function() return clock end }
 local Review = require("lexiread/review")
 
 local function card(label, reviews)
-    return { key = label, label = label, dictionary = "en-en", definition = "A saved definition.",
-        due_at = 0, reviews = reviews or 0, excerpt = "Example <from> the book." }
+    return {
+        key = label, label = label, dictionary = "en-en", definition = "A saved definition.",
+        due_at = 0, reviews = reviews or 0, excerpt = "Example <from> the book.",
+        stability = reviews and reviews > 0 and 1.5 or nil,
+        difficulty = reviews and reviews > 0 and 4.25 or nil,
+        last_review = reviews and reviews > 0 and 0 or nil,
+    }
 end
 
-local function fixture(cards)
+local function fixture(cards, settings)
     local store, notices = {}, {}
+    settings = settings or {}
     local plugin = {
         database = function() return store end,
         hintDictionary = function() return "lexiread-hints" end,
         reviewDictionary = function() return "Selected dictionary" end,
+        reviewSettings = function() return settings end,
         run = function(_, action) return action() end,
         notify = function(_, text) notices[#notices + 1] = text end,
         showLexiReadMenu = function(self) self.back = true end,
     }
-    function store:dueCount() return #cards end
+    function store:dueCount(now, day_start, max_new)
+        self.count_args = { now = now, day_start = day_start, max_new = max_new }
+        return math.min(#cards, max_new >= 0 and max_new or #cards)
+    end
     function store:cardCount() return #cards + 1 end
     function store:newCardsWaiting() return self.waiting or 0 end
-    function store:dueCards(_, _, _, limit, offset)
+    function store:dueCards(_, _, max_new, limit, offset, order)
+        self.cards_args = { max_new = max_new, limit = limit, offset = offset, order = order }
         local page = {}
-        for i = offset + 1, math.min(offset + limit, #cards) do page[#page + 1] = cards[i] end
+        local last = math.min(offset + limit, #cards)
+        if max_new >= 0 then last = math.min(last, offset + max_new) end
+        for i = offset + 1, last do page[#page + 1] = cards[i] end
         return page
     end
     function store:reviewCard(key)
@@ -62,7 +75,7 @@ local function fixture(cards)
     function store:reviewEntry(key, preferred, fallback)
         assert(key and preferred == "Selected dictionary" and fallback == "en-en")
         self.reads = (self.reads or 0) + 1
-        return "First definition.\nSecond definition & example.", preferred
+        return "First definition.\nSecond definition & example.", preferred, "Short hint"
     end
     function store:gradeCard(entry)
         for index, current in ipairs(cards) do
@@ -146,7 +159,7 @@ end
 do
     local cards = {}
     for i = 1, 52 do cards[i] = card("word " .. i) end
-    local plugin, store, notices = fixture(cards)
+    local plugin, store, notices = fixture(cards, { new_per_day = -1 })
     local session = Review.show(plugin)
     assert(shown.item_table[51].text == "Next group")
     shown.item_table[51].callback()
@@ -155,6 +168,73 @@ do
     shown.item_table[2].callback()
     assert(not session.viewer and #notices == 1)
     assert(shown.item_table[2].text == "word 51")
+end
+
+
+do
+    local plugin, store = fixture({ card("first", 1), card("second") }, {
+        show_context = 0, show_dictionary = 0, show_hint = 1, card_mode = 1,
+    })
+    local session = Review.show(plugin)
+    session.list:onMenuSelect(session.list.item_table[1])
+    assert(shown.text:find("Short hint", 1, true), "The optional short hint must appear")
+    assert(not shown.text:find("Reading context", 1, true), "Reading context must be hideable")
+    assert(not shown.text:find("Dictionary:", 1, true), "Dictionary name must be hideable")
+    assert(shown.buttons_table[1][1].text:find("Again", 1, true))
+end
+
+do
+    local plugin = fixture({ card("first") }, { card_mode = 2 })
+    local session = Review.show(plugin)
+    session.list:onMenuSelect(session.list.item_table[1])
+    assert(not shown.text:find("A saved definition.", 1, true), "Recall mode hides the answer first")
+    assert(shown.buttons_table[1][1].text == "Show answer")
+    shown.buttons_table[1][1].callback()
+    assert(shown.text:find("First definition.", 1, true), "Show answer reveals the full entry")
+    assert(shown.buttons_table[1][1].text:find("Again", 1, true), "Grade buttons appear after reveal")
+end
+
+do
+    local cards = {}
+    for i = 1, 52 do cards[i] = card("word " .. i) end
+    local plugin, store = fixture(cards, { session_size = 10 })
+    local session = Review.show(plugin)
+    assert(#shown.item_table == 10, "A session cap limits the visible group")
+    assert(shown.item_table[10].text == "word 10")
+    assert(not shown.item_table[11], "A capped session must not show a next group")
+end
+
+do
+    local plugin, store = fixture({ card("first"), card("second") }, {
+        new_per_day = -1, day_start = 4, order = 2, show_intervals = 0,
+    })
+    local session = Review.show(plugin)
+    assert(store.count_args.max_new == -1, "No limit must reach the store")
+    assert(store.cards_args.order == 2, "Review order must reach the store")
+    assert(store.count_args.day_start == store.cards_args.day_start or store.cards_args.day_start == nil)
+    session.list:onMenuSelect(session.list.item_table[1])
+    local grade = shown.buttons_table[2][1]
+    assert(grade.text == "Good", "Interval labels must be hideable")
+end
+
+do
+    local plugin, store = fixture({ card("first", 1), card("second", 0) }, { undo_depth = 2 })
+    local session = Review.show(plugin)
+    session.list:onMenuSelect(session.list.item_table[2])
+    clock = clock + 1
+    shown.buttons_table[2][1].callback()
+    session.list:onMenuSelect(session.list.item_table[1])
+    clock = clock + 1
+    shown.buttons_table[2][1].callback()
+    assert(session.undo_stack and #session.undo_stack == 2, "Undo must keep the configured depth")
+    session:undo()
+    assert(#session.undo_stack == 1, "Undo must pop one entry")
+end
+
+do
+    local plugin, store = fixture({ card("first") }, { new_per_day = 0 })
+    local session = Review.show(plugin)
+    assert(shown.item_table[1].text == "New words are off", "Zero new cards must be explicit")
 end
 
 for _, name in ipairs(modules) do package.loaded[name] = saved[name] end

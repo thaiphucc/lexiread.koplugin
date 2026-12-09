@@ -107,7 +107,7 @@ if [[ "$action" == showcase-empty || "$action" == showcase-populated ]]; then
     mkdir -p "$LEXIREAD_NATIVE_SCREENSHOTS"
     log="$LEXIREAD_NATIVE_SCREENSHOTS/probe.log"
     if ./reader.lua "$KO_HOME/books/first.epub" > "$log" 2>&1; then
-        grep -E 'LEXIREAD SHOWCASE' "$log"
+        grep -E 'LEXIREAD SHOWCASE PASS' "$log"
     else
         tail -n 65 "$log" >&2
         exit 1
@@ -161,7 +161,7 @@ if [[ "$action" == probe-real ]]; then
     cd "$app"
     log="$LEXIREAD_NATIVE_SCREENSHOTS/probe.log"
     if ./reader.lua "$KO_HOME/books/$(basename "$book_path")" > "$log" 2>&1; then
-        grep -E 'LEXIREAD REAL BOOK (CHECK|PASS)' "$log"
+        grep -E 'LEXIREAD REAL BOOK PASS' "$log"
     else
         tail -n 65 "$log" >&2
         exit 1
@@ -263,7 +263,7 @@ case "$action" in
         cd "$app"
         log="$LEXIREAD_NATIVE_SCREENSHOTS/probe.log"
         if ./reader.lua "$KO_HOME/books/$book.epub" > "$log" 2>&1; then
-            grep -E 'LEXIREAD NATIVE (CHECK|PASS)' "$log"
+            grep -E 'LEXIREAD NATIVE PASS' "$log"
         else
             tail -n 65 "$log" >&2
             exit 1

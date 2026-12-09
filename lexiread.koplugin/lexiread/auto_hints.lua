@@ -1,44 +1,48 @@
 local AutoHints = {}
 
--- Every field stays independent. This is a rule set, not a weighted
--- "difficulty" score: W/S frequency decides exclusion, Communication 9000 is
--- a separate reading band, AWL only promotes a candidate inside the chosen
--- mode, and technical/subject labels are opt-in domain flags.
-function AutoHints.classify(row, settings)
-    settings = settings or {}
-    if not row then return end
-    if row.proper == 1 then return end
-    if row.w_level == 1 or row.w_level == 2 or row.s_level == 1 or row.s_level == 2 then return end
-    if (row.communication or 0) >= 3 then return end
-    if row.domain_all == 1 then
-        if row.technical == 1 and settings.technical ~= 1 then return end
-        if row.subject == 1 and settings.subject ~= 1 then return end
-    end
-
-    local awl = row.awl == 1 and (settings.awl == nil or settings.awl == 1)
+local function legacyLevel(row)
     local w, s = row.w_level, row.s_level
     local communication = row.communication or 0
-    local length = row.length or #(row.word or "")
-    local tier
+    if w == 1 or w == 2 or s == 1 or s == 2 or communication >= 3 then return end
     if (w == 3 or s == 3) and communication <= 2 then
-        tier = 2
-        if awl then tier = 1 end
-    elseif not w and not s and length >= 7 then
-        -- A Communication band establishes reading frequency in the absence
-        -- of W/S. Supplemental labels alone do not make a word eligible.
-        if communication == 1 then tier = 2 end
-        if communication == 2 then tier = 3 end
+        return row.awl == 1 and 1 or 2
     end
-    if not tier then return end
-    local mode = settings.mode or 2
-    if tier > mode then return end
+    if not w and not s and (row.length or #(row.word or "")) >= 7 then
+        if communication == 1 then return 2 end
+        if communication == 2 then return 3 end
+    end
+end
+
+-- Difficulty is the bundled glossary's 1-5 frequency band (1 = hardest).
+-- A level setting of N includes bands 1..N, so the default 3 shows hard and
+-- intermediate vocabulary while leaving everyday words such as "core" alone.
+--
+-- Specialized (technical, subject, or academic) words are one category:
+--   1 = include when the selected level reaches 2 (default)
+--   2 = always include, using the word's own band
+--   3 = exclude
+function AutoHints.classify(row, settings)
+    settings = settings or {}
+    if not row or row.proper == 1 then return end
+    local level = tonumber(row.difficulty) or legacyLevel(row)
+    if not level then return end
+    local specialized = row.awl == 1
+        or (row.domain_all == 1 and (row.technical == 1 or row.subject == 1))
+    local mode = settings.specialized or 1
+    if specialized then
+        if mode == 3 then return end
+        if mode == 1 then level = math.max(2, level) end
+    end
+    local max_level = settings.level or settings.mode or 3
+    if level > max_level then return end
     return {
-        tier = tier,
-        -- Lower frequency value and lower Communication band are rarer.
-        freq = math.min(w or 4, s or 4),
-        communication = communication,
-        awl = awl and 1 or 0,
+        level = level,
+        tier = math.min(level, 3),
+        freq = level,
+        communication = row.communication or 0,
+        awl = row.awl == 1 and 1 or 0,
         style = row.style or 0,
+        specialized = specialized and 1 or 0,
     }
 end
 

@@ -170,7 +170,9 @@ do
     assert(word.mandatory == "2 lookups ›")
     word.callback()
     assert(profile_calls[2].key == "curious" and profile_calls[2].options.back_text == "Back")
-    menu:onMenuHold(word)
+    assert(word.help_body and word.help_body:find("history", 1, true))
+    assert(word.hold_callback)
+    word.hold_callback()
     assert(timelines[1].key == "curious" and timelines[1].lookup_count == 2)
     byText(menu.items, "More words").callback()
     assert(byText(menu.items, "Word8") and not byText(menu.items, "Curious"))
@@ -189,5 +191,7 @@ do
     BookStats.show(plugin)
 end
 
-for name, module in pairs(saved) do package.loaded[name] = module end
+for _, name in ipairs({ "ui/widget/menu", "ui/uimanager", "device", "lexiread/library", "lexiread/bookstats", "lexiread/lookuplist" }) do
+    package.loaded[name] = saved[name]
+end
 print("Book stats tests passed")

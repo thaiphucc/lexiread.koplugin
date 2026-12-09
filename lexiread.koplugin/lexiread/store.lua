@@ -307,11 +307,11 @@ function Store:saveDefinition(key, dictionary, definition, hint, entry)
 end
 
 function Store:reviewEntry(key, preferred, fallback)
-    local row = self:query([[SELECT entry, dictionary FROM definitions
+    local row = self:query([[SELECT entry, dictionary, hint FROM definitions
         WHERE word_key = ? AND entry <> ''
         ORDER BY CASE dictionary WHEN ? THEN 0 WHEN ? THEN 1 ELSE 2 END, dictionary LIMIT 1;]],
         key, preferred or "", fallback or "")[1]
-    if row then return row.entry, row.dictionary end
+    if row then return row.entry, row.dictionary, row.hint end
 end
 
 -- A page's cursor depends on the last key, even when a dictionary had no
@@ -360,8 +360,33 @@ function Store:newCardsWaiting(now)
         now)[1].total
 end
 
+local QUEUE_ORDERS = {
+    [1] = "reviews = 0, due_at, word_key",
+    [2] = "reviews = 0 DESC, due_at, word_key",
+    [3] = "due_at, word_key",
+}
+
+local RESULT_ORDERS = {
+    [1] = "cards.reviews = 0, cards.due_at, cards.word_key",
+    [2] = "cards.reviews = 0 DESC, cards.due_at, cards.word_key",
+    [3] = "cards.due_at, cards.word_key",
+}
+
+local function newLimit(max_new)
+    return max_new ~= nil and max_new < 0 and "-1"
+        or "MAX(0, ? - (SELECT COUNT(*) FROM reviews WHERE review_number = 1 AND reviewed_at >= ?))"
+end
+
+local function newLimitArgs(now, day_start, max_new, ...)
+    if max_new ~= nil and max_new < 0 then
+        return now, ...
+    end
+    return now, max_new, day_start, ...
+end
+
 function Store:dueCount(now, day_start, max_new)
-    local row = self:query([[
+    max_new = max_new == nil and 20 or max_new
+    local row = self:query(string.format([[
         WITH ready AS (
             SELECT cards.word_key, cards.due_at, cards.reviews
             FROM cards JOIN words ON words.key = cards.word_key
@@ -370,25 +395,30 @@ function Store:dueCount(now, day_start, max_new)
             WHERE cards.due_at <= ? AND words.status = 'tracked'
         ), new_cards AS (
             SELECT * FROM ready WHERE reviews = 0 ORDER BY due_at, word_key
-            LIMIT MAX(0, ? - (SELECT COUNT(*) FROM reviews WHERE review_number = 1 AND reviewed_at >= ?))
+            LIMIT %s
         )
         SELECT (SELECT COUNT(*) FROM ready WHERE reviews > 0)
-            + (SELECT COUNT(*) FROM new_cards) AS total;]], now, max_new, day_start)[1]
+            + (SELECT COUNT(*) FROM new_cards) AS total;]], newLimit(max_new)),
+        newLimitArgs(now, day_start, max_new))[1]
     return row.total
 end
 
-function Store:dueCards(now, day_start, max_new, limit, offset)
-    return self:query([[
+function Store:dueCards(now, day_start, max_new, limit, offset, order)
+    max_new = max_new == nil and 20 or max_new
+    local order_index = tonumber(order) or 1
+    local queue_order = QUEUE_ORDERS[order_index] or QUEUE_ORDERS[1]
+    local result_order = RESULT_ORDERS[order_index] or RESULT_ORDERS[1]
+    return self:query(string.format([[
         WITH ready AS (
             SELECT cards.word_key, cards.due_at, cards.reviews
             FROM cards JOIN words ON words.key = cards.word_key
             WHERE cards.due_at <= ? AND words.status = 'tracked'
         ), new_cards AS (
             SELECT * FROM ready WHERE reviews = 0 ORDER BY due_at, word_key
-            LIMIT MAX(0, ? - (SELECT COUNT(*) FROM reviews WHERE review_number = 1 AND reviewed_at >= ?))
+            LIMIT %s
         ), queue AS (
             SELECT * FROM (SELECT * FROM ready WHERE reviews > 0 UNION ALL SELECT * FROM new_cards)
-            ORDER BY reviews = 0, due_at, word_key LIMIT ? OFFSET ?
+            ORDER BY %s LIMIT ? OFFSET ?
         )
         SELECT words.key, words.label, definitions.definition, cards.dictionary,
             COALESCE((SELECT excerpt FROM lookup_events AS event
@@ -397,11 +427,13 @@ function Store:dueCards(now, day_start, max_new, limit, offset)
             cards.due_at, cards.stability, cards.difficulty, cards.last_review, cards.reviews
         FROM queue JOIN cards ON cards.word_key = queue.word_key JOIN words ON words.key = queue.word_key
         JOIN definitions ON definitions.word_key = queue.word_key AND definitions.dictionary = cards.dictionary
-        ORDER BY cards.reviews = 0, cards.due_at, cards.word_key;]], now, max_new, day_start, limit, offset or 0)
+        ORDER BY %s;]], newLimit(max_new), queue_order, result_order),
+        newLimitArgs(now, day_start, max_new, limit, offset or 0))
 end
 
 function Store:reviewCard(key)
-    return self:query([[SELECT words.key, words.label, definitions.definition, cards.dictionary,
+    return self:query([[SELECT words.key, words.label, definitions.definition, definitions.hint,
+        cards.dictionary,
         COALESCE((SELECT excerpt FROM lookup_events AS event
             WHERE event.word_key = cards.word_key AND event.source = 'reading' AND event.excerpt <> ''
             ORDER BY event.looked_up_at DESC, event.id DESC LIMIT 1), '') AS excerpt,
@@ -412,6 +444,7 @@ function Store:reviewCard(key)
             AND definitions.dictionary = cards.dictionary
         WHERE cards.word_key = ? AND words.status = 'tracked';]], key)[1]
 end
+
 
 function Store:gradeCard(card, rating, now, schedule)
     return self:transaction(function()

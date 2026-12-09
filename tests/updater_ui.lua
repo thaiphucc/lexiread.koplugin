@@ -230,5 +230,9 @@ assert(restart_shown, "Verified install must reach the restart prompt")
 os.execute("rm -rf '" .. tmp .. "'")
 
 
-for name, module in pairs(mocked) do package.loaded[name] = module end
+Net.request = original_request
+for _, name in ipairs({ "datastorage", "ui/widget/infomessage", "ui/widget/textviewer",
+    "ui/uimanager", "ffi/archiver", "ffi/sha2", "lexiread/update/ui" }) do
+    package.loaded[name] = mocked[name]
+end
 print("Updater UI tests passed")

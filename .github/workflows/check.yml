@@ -16,28 +16,43 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Verify context preview regressions
+      - name: Verify portable regressions
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends lua5.1
           lua5.1 tests/quality/context.lua "$PWD"
+          set +e
+          output="$(lua5.1 tests/quality/context_anchored.lua "$PWD" 2>&1)"
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [[ $status -eq 3 ]]; then
+            printf '::warning::%s\n' "$output"
+          elif [[ $status -ne 0 ]]; then
+            exit "$status"
+          fi
+      - name: Check harness syntax
+        run: |
+          bash -n tests/windows.sh tests/quality/run.sh
+          python3 -m py_compile tools/*.py tests/*.py
       - name: Verify the installable ZIP
         run: |
           python3 tools/package.py
           python3 -m zipfile -t dist/lexiread.koplugin.zip
           python3 - <<'PY2'
-          import sqlite3, tempfile, zipfile
+          import re
+          import sqlite3
+          import tempfile
+          import zipfile
+          from pathlib import Path
+          source = Path("lexiread.koplugin/lexiread/update/package.lua").read_text()
+          block = re.search(r"Package\.REQUIRED = \{(.*?)\n\}", source, re.S).group(1)
+          required = re.findall(r'"([^"]+)"', block)
+          assert len(required) >= 17, required
           with zipfile.ZipFile("dist/lexiread.koplugin.zip") as z:
               names = set(z.namelist())
-              for required in (
-                  "lexiread.koplugin/lexiread-hints.db",
-                  "lexiread.koplugin/lexiread-metadata.db",
-                  "lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md",
-                  "lexiread.koplugin/lexiread/metadata.lua",
-                  "lexiread.koplugin/lexiread/auto_hints.lua",
-                  "lexiread.koplugin/lexiread/hint_quality.lua",
-              ):
-                  assert required in names, required
+              for path in required:
+                  assert path in names, path
               data = z.read("lexiread.koplugin/lexiread-hints.db")
               metadata = z.read("lexiread.koplugin/lexiread-metadata.db")
           with tempfile.NamedTemporaryFile(suffix=".db") as f:

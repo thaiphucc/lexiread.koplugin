@@ -12,6 +12,11 @@ Run with the project’s Lua runtime or KOReader’s bundled LuaJIT:
 # Portable quality tests. No reader runtime or private assets required.
 bash tests/quality/run.sh test [koreader-runtime]
 
+# CI runs the baseline as required, and reports the anchored feature test as a
+# coverage-gap warning when this branch does not export its API yet.
+lua5.1 tests/quality/context.lua "$PWD"
+lua5.1 tests/quality/context_anchored.lua "$PWD" || test $? -eq 3
+
 # Full unit and UI-model suite in a configured KOReader runtime.
 lua tests/run.lua "$PWD"
 ```
@@ -56,8 +61,9 @@ LEXIREAD_QUALITY_NIGHT=1 LEXIREAD_QUALITY_COLOR=1 \
 ```
 
 The quality probe emits `LEXIREAD QUALITY SKIP` when the checked-out plugin
-version does not have the required feature, and exits successfully. That is a
-coverage gap, not a pass. Run the probe on the branch or tag that contains the
+version does not have the required feature and exits 3. That is a coverage
+gap, not a pass. The portable runner also exits 3 when anchored-context
+coverage is unavailable. Run the probe on the branch or tag that contains the
 feature.
 
 ## Private assets

@@ -9,6 +9,7 @@ local util = require("util")
 local _ = require("gettext")
 local N_ = _.ngettext
 
+local Help = require("lexiread/help")
 local Jump = require("lexiread/jump")
 local ListChrome = require("lexiread/listchrome")
 local ListHeader = require("lexiread/listheader")
@@ -80,8 +81,7 @@ local function bookTitle(event)
 end
 
 local function holdItem(_, item)
-    if item and item.hold_callback then item.hold_callback() end
-    return true
+    return Help.onMenuHold(item)
 end
 
 local function timeline_text(entries)
@@ -382,6 +382,9 @@ function Library.show(plugin)
                 text = display.text,
                 mandatory = display.mandatory,
                 bold = true,
+                help_title = display.text,
+                help_body = _("Tap to open this word's profile and review history. Long-press for this help."),
+                hold_label = _("Open history"),
                 callback = function()
                     plugin:run(function()
                         Library.showProfile(plugin, row.key, refresh, {

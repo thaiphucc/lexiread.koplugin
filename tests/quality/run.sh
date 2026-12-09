@@ -13,7 +13,8 @@ case "${1:-}" in
             lua="$(command -v luajit || command -v lua5.1 || command -v lua || true)"
             [[ -n "$lua" ]] || { printf 'Lua is unavailable. Provide the KOReader runtime directory.\n' >&2; exit 2; }
         fi
-        exec "$lua" "$root/tests/quality/context.lua" "$root"
+        "$lua" "$root/tests/quality/context.lua" "$root"
+        "$lua" "$root/tests/quality/context_anchored.lua" "$root"
         ;;
     lookups)
         book="$(realpath "${2:?pass a real EPUB, such as .lexiread-local/books/alice.epub}")"
@@ -73,10 +74,11 @@ case "${1:-}" in
         cd "$runtime"
         log="$LEXIREAD_QUALITY_OUTPUT/probe.log"
         if timeout 90s ./reader.lua "$KO_HOME/books/$(basename "$book")" >"$log" 2>&1; then
-            if grep 'LEXIREAD QUALITY PASS' "$log"; then
+            if grep 'LEXIREAD QUALITY SKIP' "$log"; then
+                printf 'The quality probe skipped a required surface; see the evidence log.\n' >&2
+                exit 3
+            elif grep 'LEXIREAD QUALITY PASS' "$log"; then
                 :
-            elif grep 'LEXIREAD QUALITY SKIP' "$log"; then
-                grep 'LEXIREAD QUALITY SKIP' "$log"
             else
                 printf 'The quality probe exited without a result.\n' >&2
                 tail -35 "$log" >&2
