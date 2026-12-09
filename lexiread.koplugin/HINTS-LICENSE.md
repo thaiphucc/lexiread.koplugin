@@ -13,8 +13,12 @@ asxelot upstream project and the thaiphucc fork snapshot. Its builder describes:
 - short glosses written for the Word Wise project; and
 - frequency-derived difficulty bands produced at build time.
 
-The first LexiRead batch adds six common words and repairs 95 entries, including
-circular definitions, part-of-speech errors, and two truncated quotations.
+The first three LexiRead batches add six common words and repair 188 entries,
+including derivational and exact-word circular definitions, part-of-speech
+errors, and two truncated quotations. Batch 02 replaces 82 glosses and batch 03
+replaces 11 more that explained a word only through its own base form, such as
+"the quality of being black" for *blackness* or "in an ostensible manner" for
+*ostensibly*.
 All accepted rows pass the LexiRead validator: no empty, truncated, elliptical,
 headword-repeating, or self-referential glosses; at most 72 characters; one
 lowercase ASCII headword.

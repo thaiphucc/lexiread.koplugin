@@ -6,7 +6,7 @@ LexiRead bundles a small offline hint glossary, not a full dictionary. Native di
 
 `lexiread.koplugin/lexiread-hints.db` has 29,595 entries and is the default Word Wise source. It is resolved relative to the installed plugin module so it works after updates. It is stored and packaged as binary data, never line-ending normalized.
 
-The baseline comes from the open `wordwise.koplugin` glossary builder: Open English WordNet 2024 lemmas, project-written short glosses, and build-time frequency bands. The first LexiRead batch adds `argument`, `bank`, `light`, `review`, `set`, and `word`, and repairs 95 records. The batch passes the validator for empty, truncated, ellipsis, headword-repeat, self-reference, POS, and difficulty checks.
+The baseline comes from the open `wordwise.koplugin` glossary builder: Open English WordNet 2024 lemmas, project-written short glosses, and build-time frequency bands. The first three LexiRead batches add `argument`, `bank`, `light`, `review`, `set`, and `word`, and repair 188 records. Batches 02 and 03 replace 93 definitions that only restate a word through its own base form. The batches pass the validator for empty, truncated, ellipsis, exact and derivational circularity, POS, and difficulty checks.
 
 No Kindle/Amazon/Merriam-Webster corpus is included. The personal-use Kindle converter is not the source of this file. Shorter Oxford and Longman are style references only; no commercial entry text is copied.
 
