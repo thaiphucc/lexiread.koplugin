@@ -30,6 +30,7 @@ local Words = require("lexiread/words")
 local LexiRead = WidgetContainer:extend{ name = "lexiread", is_doc_only = false }
 local BUTTON_ID = "lexiread_lookups"
 local KNOWN_BUTTON_ID = "lexiread_known"
+local UNKNOWN_BUTTON_ID = "lexiread_unknown"
 local DICTIONARY_BATCH = 16
 local STYLES = { _("Underline"), _("Dotted underline"), _("Gray highlight") }
 local STYLE_IDS = { "underline", "dotted", "gray" }
@@ -87,7 +88,7 @@ function LexiRead:attachDictionary(dictionary)
     local show_dict = self.original_show_dict
     if show_dict then
         self.show_wrapper = function(dict, word, results, ...)
-            Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID)
+            Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID, UNKNOWN_BUTTON_ID)
             self:cacheDefinition(word, results)
             local lookup_word = { word = word }
             self.count_button.text_func = function()
@@ -145,6 +146,24 @@ function LexiRead:attachDictionary(dictionary)
             end, true)
         end,
     }
+    dictionary:addToDictButtons{
+        id = UNKNOWN_BUTTON_ID,
+        text = _("I don't know this word"),
+        conditional = true,
+        show_func = function(popup)
+            if popup.is_wiki or Words.key(popup.word or popup.lookupword) == "" then return false end
+            local row = self:getPopupWord(popup)
+            return not row or row.hint_requested ~= 1
+        end,
+        callback = function(popup)
+            self:run(function()
+                if self:requestWordHint(popup.word or popup.lookupword) then
+                    popup:onClose()
+                    self:notify(_("Hint saved for this word."), 3)
+                end
+            end, true)
+        end,
+    }
 end
 
 function LexiRead:getPopupWord(popup)
@@ -169,8 +188,9 @@ end
 function LexiRead:trackLookup(event)
     if event and self:database():recordReadingLookup(event) then
         self.popup_key = nil
-        self:updateMark(Words.key(event.word))
-        self:createCards(Words.key(event.word))
+        local key = Words.key(event.word)
+        self:createCards(key)
+        self:updateMark(key, true)
     end
 end
 
@@ -191,7 +211,7 @@ function LexiRead:cacheDefinition(word, results)
         end
         if definition then
             store:saveDefinition(key, source, definition, hint, entry)
-            self:updateMark(key)
+            self:updateMark(key, true)
             self:createCards(key)
         end
     end)
@@ -242,6 +262,23 @@ function LexiRead:hintFor(key)
     if hint and Definitions.conciseHint(hint, key) then return hint, source end
 end
 
+function LexiRead:requestedHintFor(key)
+    return self:hintFor(key) or Hints.lookup(key)
+end
+
+function LexiRead:requestWordHint(word)
+    local key = Words.key(word)
+    if key == "" or not self:requestedHintFor(key) then
+        self:notify(_("No short definition is available for this word."), 4)
+        return false
+    end
+    local store = self:database()
+    store:requestHint(word)
+    self.popup_key = nil
+    self:updateMark(key, true)
+    return true
+end
+
 function LexiRead:saveBundledDefinitions(key)
     local store = self:database()
     local threshold = store:getSetting("lookup_threshold") or 3
@@ -258,10 +295,15 @@ function LexiRead:saveBundledDefinitions(key)
               AND NOT EXISTS (SELECT 1 FROM definitions
                               WHERE word_key = words.key AND dictionary = ?);]], threshold, Hints.SOURCE)
     end
-    for row_index, row in ipairs(rows) do
+    local built = 0
+    for _, row in ipairs(rows) do
         local hint = Hints.lookup(row.key)
-        if hint then store:saveDefinition(row.key, Hints.SOURCE, hint, hint) end
+        if hint then
+            store:saveDefinition(row.key, Hints.SOURCE, hint, hint)
+            built = built + 1
+        end
     end
+    return built
 end
 
 function LexiRead:createCards(key)
@@ -269,21 +311,45 @@ function LexiRead:createCards(key)
     local source = self:hintDictionary()
     local dictionary = self:reviewDictionary()
     if not source and not dictionary then return end
-    if source == Hints.SOURCE then self:saveBundledDefinitions(key) end
+    local built = source == Hints.SOURCE and self:saveBundledDefinitions(key) or 0
     local threshold, now = store:getSetting("lookup_threshold") or 3, os.time()
     if dictionary then store:createEligibleCards(threshold, dictionary, now, key) end
     if source and source ~= dictionary then store:createEligibleCards(threshold, source, now, key) end
     local fallback = self:defaultReviewDictionary()
     if fallback and fallback ~= dictionary then store:createEligibleCards(threshold, fallback, now, key) end
+    return built
 end
 
-function LexiRead:prepareDefinitions()
+function LexiRead:prepareDefinitions(interactive)
+    if self.definition_job then
+        if interactive then self:notify(_("LexiRead is already preparing hints."), 3) end
+        return
+    end
     -- Create cards for definitions left by an interrupted earlier job. This
     -- also persists bundled hints before the native-dictionary batch path.
-    self:createCards()
-    if not self.dictionary or not self.dictionary.rawSdcv or self.definition_job then return end
+    local built = self:createCards() or 0
+    local hint_source = self:hintDictionary()
+    local function finish(cancelled, failed)
+        self.definition_job, self.definition_step = nil, nil
+        self:refreshOverlay(true)
+        if not interactive or failed then return end
+        local text
+        if cancelled then
+            text = _("Preparing hints was cancelled.")
+        elseif not hint_source then
+            text = _("Choose a definition dictionary in Word Wise first.")
+        elseif built == 0 then
+            text = _("No new hints were found for earlier lookups.")
+        else
+            text = T(N_("%1 hint prepared for earlier lookups.", "%1 hints prepared for earlier lookups.", built), built)
+        end
+        self:notify(text, 4)
+    end
     local source = self:reviewDictionary()
-    if not source then return end
+    if not source or not self.dictionary or not self.dictionary.rawSdcv then
+        finish()
+        return
+    end
     local store = self:database()
     local threshold = store:getSetting("lookup_threshold") or 3
     local cursor = ""
@@ -292,31 +358,36 @@ function LexiRead:prepareDefinitions()
     local function step()
         if self.definition_job ~= token then return end
         Trapper:wrap(function()
-            local next_cursor = self:run(function()
-                if self:reviewDictionary() ~= source then return end
-                local rows, following = store:missingDefinitions(source, threshold, DICTIONARY_BATCH, cursor)
-                if #rows == 0 then return end
+            local outcome = self:run(function()
+                if self:reviewDictionary() ~= source then return { cancelled = true } end
+                local rows, following = store:missingDefinitions(
+                    source, threshold, DICTIONARY_BATCH, cursor, interactive and hint_source == source)
+                if #rows == 0 then return {} end
                 local words = {}
                 for index, row in ipairs(rows) do words[index] = row.label end
                 local cancelled, results = self.dictionary:rawSdcv(words, { source }, false, false)
-                if cancelled or not results or self.definition_job ~= token then return end
-                store:transaction(function()
+                if cancelled or self.definition_job ~= token then return { cancelled = true } end
+                if not results then return {} end
+                built = built + store:transaction(function()
+                    local count = 0
                     for index, row in ipairs(rows) do
                         local definition, hint, entry = Definitions.find(results[index], source, row.key)
-                        if definition then store:saveDefinition(row.key, source, definition, hint, entry) end
+                        if definition then
+                            store:saveDefinition(row.key, source, definition, hint, entry)
+                            if hint and hint_source == source then count = count + 1 end
+                        end
                     end
+                    return count
                 end)
-                return following
-            end, true)
+                return { following = following }
+            end, interactive)
             if self.definition_job ~= token then return end
-            if next_cursor then
-                cursor = next_cursor
+            if outcome and outcome.following then
+                cursor = outcome.following
                 UIManager:scheduleIn(0.4, step)
             else
-                self.definition_job = nil
-                self.definition_step = nil
                 self:createCards()
-                self:refreshOverlay(true)
+                finish(outcome and outcome.cancelled, not outcome)
             end
         end)
     end
@@ -340,7 +411,7 @@ function LexiRead:onInlineTap(gesture, hit)
 end
 
 function LexiRead:onReaderReady()
-    Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID)
+    Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID, UNKNOWN_BUTTON_ID)
     if not self.update_startup_checked then
         self.update_startup_checked = true
         self:run(function() require("lexiread/update/ui").startup(self) end)
@@ -358,6 +429,7 @@ function LexiRead:onReaderReady()
 
     self.overlay = Overlay.new(self.document, Blitbuffer.COLOR_BLACK, math.max(1, Screen:scaleBySize(1)),
         function(err) logger.warn("LexiRead overlay:", err) end)
+    self.overlay.reader_highlight = self.ui.highlight
     self.view:registerViewModule(self.name, self.overlay)
     self.inline_zones = {{
         id = "lexiread_lookup",
@@ -437,7 +509,6 @@ function LexiRead:buildAutoHints()
     end
     self.auto_hints = {
         lookup = lookup,
-        density = AutoHints.cap(settings.mode),
         disabled = disabled,
         hint = function(surface, canonical)
             local hint = self:hintFor(surface)
@@ -473,12 +544,20 @@ function LexiRead:refreshOverlay(redraw)
             -- Keep the mark even when no complete hint is available.
             eligible[key] = self:hintFor(key) or true
         end
+        for _, word in ipairs(store:requestedHints()) do
+            eligible[word.key] = self:requestedHintFor(word.key) or eligible[word.key]
+        end
     end
     local automatic
     if enabled and hint_position then automatic = self:buildAutoHints() end
     if not automatic then self.auto_hints = nil end
     local gap = Navigation.hint_spacing(store:getSetting("hint_spacing")).gap
-    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil, automatic, gap)
+    local appearance = {
+        face = Navigation.option("hint_font", store:getSetting("hint_font")).value,
+        size = Navigation.option("hint_font_size", store:getSetting("hint_font_size")).value,
+        style = Navigation.option("hint_visual_style", store:getSetting("hint_visual_style")).value,
+    }
+    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil, automatic, gap, appearance)
     if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
 end
 
@@ -503,8 +582,9 @@ function LexiRead:updateMark(key, redraw)
         end
     end
     local marker
-    if row and row.status == "tracked" and row.lookup_count >= self.threshold then
-        marker = self:hintFor(key) or true
+    if row and row.status == "tracked" then
+        if row.hint_requested == 1 then marker = self:requestedHintFor(key) end
+        if not marker and row.lookup_count >= self.threshold then marker = self:hintFor(key) or true end
     end
     if self.overlay.eligible[key] == marker then
         if auto_changed then
@@ -548,6 +628,7 @@ function LexiRead:onCloseDocument()
     if self.dictionary and self.dictionary._dict_buttons then
         self.dictionary._dict_buttons[BUTTON_ID] = nil
         self.dictionary._dict_buttons[KNOWN_BUTTON_ID] = nil
+        self.dictionary._dict_buttons[UNKNOWN_BUTTON_ID] = nil
     end
     self.dictionary = nil
     self:onCloseWidget()
@@ -823,14 +904,13 @@ function LexiRead:thresholdMenu()
     return rows
 end
 
-function LexiRead:autoDensityMenu()
+function LexiRead:wordwiseChoiceMenu(key)
     local rows = {}
-    for index, label in ipairs({ _("Few"), _("Balanced"), _("More") }) do
-        rows[#rows + 1] = {
-            text = T(_("%1 (%2 per page)"), label, AutoHints.cap(index)),
-            keep_open = true,
-            checked_func = function() return self:setting("auto_hint_density", 2) == index end,
-            callback = function() self:changeSetting("auto_hint_density", index) end,
+    for index, option in ipairs(Navigation.OPTIONS[key]) do
+        rows[index] = {
+            text = option.label, radio = true, keep_open = true,
+            checked_func = function() return Navigation.option(key, self:setting(key)) == option end,
+            callback = function() self:changeSetting(key, index) end,
         }
     end
     return rows
@@ -986,17 +1066,16 @@ function LexiRead:wordwiseMenu(rows)
             }
         elseif row.id == "auto_show" then
             item = self:toggleItem(row, "auto_hints", 1)
-        elseif row.id == "auto_density" then
+        elseif Navigation.OPTIONS[id] then
             item = {
                 text = row.text,
                 text_func = function()
-                    local density = self:setting("auto_hint_density", 2)
                     return Navigation.menu_text({
                         text = row.text,
-                        mandatory = T(_("%1 per page"), AutoHints.cap(density)),
+                        mandatory = Navigation.option(id, self:setting(id)).label,
                     })
                 end,
-                sub_item_table = self:autoDensityMenu(),
+                sub_item_table = self:wordwiseChoiceMenu(id),
             }
         elseif row.id == "auto_technical" then
             item = self:toggleItem(row, "auto_hint_technical", 0)
@@ -1038,7 +1117,7 @@ function LexiRead:historyMenu(rows)
                 text = row.text,
                 keep_open = true,
                 enabled_func = function() return self.document ~= nil end,
-                callback = function() self:run(function() self:prepareDefinitions() end, true) end,
+                callback = function() self:run(function() self:prepareDefinitions(true) end, true) end,
             }
         end
     end

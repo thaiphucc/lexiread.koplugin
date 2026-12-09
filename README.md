@@ -5,7 +5,7 @@ close to the page, remembers where you met each word, and schedules offline
 reviews when you want them. Your vocabulary and reading history stay on your
 device.
 
-Release **v0.6.2** for KOReader 2026.07.1.
+Release **v0.7.0** for KOReader 2026.07.1.
 
 <p align="center">
   <img src="docs/showcase/word-wise.png" alt="Word Wise hint for melancholy in Alice's Adventures in Wonderland" width="420">
@@ -107,8 +107,8 @@ Open **Tools → LexiRead → About and updates → Check for updates** to see t
 latest stable release, its notes, and its size. LexiRead downloads only when
 you choose **Download and install**.
 
-If you are upgrading from v0.6.0 or v0.6.1, use the manual installation above
-to get v0.6.2. Those releases can get stuck while downloading an update.
+If you are upgrading from v0.6.0 or v0.6.1, use the manual installation above.
+Those releases can get stuck while downloading an update.
 
 The package is checked against its published SHA-256 checksum and inspected
 before installation. LexiRead stages the update, backs up the current plugin

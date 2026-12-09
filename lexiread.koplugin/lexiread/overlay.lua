@@ -12,7 +12,8 @@ local MAX_WORDS_SCANNED = 1400
 local MAX_MARKED_WORDS = 64
 local MAX_HINT_BYTES = 160
 local MAX_LAYOUT_PIXELS = 240000
-local HINT_FONT_SIZES = { 16, 14, 12 }
+local DEFAULT_HINT_FONT_SIZE = 16
+local MIN_HINT_FONT_SIZE = 12
 local NEIGHBOR_GAP = 5
 
 function Overlay.new(document, color, thickness, on_error)
@@ -27,12 +28,16 @@ function Overlay:resetLayout()
     self.rendered = nil
 end
 
-function Overlay:configure(enabled, style, eligible, hint_position, automatic, hint_gap)
+-- Appearance provides a native font alias, a preferred nominal size and
+-- a visual style (caret or plain). Unset values keep the default rendering.
+function Overlay:configure(enabled, style, eligible, hint_position, automatic, hint_gap, appearance)
+    appearance = appearance or {}
     self.enabled = enabled
     self.style = style
     self.eligible = eligible
     self.hint_position = hint_position
     self.hint_gap = (hint_gap or 1) * self.thickness
+    self.hint_caret = appearance.style ~= "plain"
     self.auto = automatic
     self.auto_disabled = automatic and automatic.disabled or {}
     self.failed = nil
@@ -40,8 +45,10 @@ function Overlay:configure(enabled, style, eligible, hint_position, automatic, h
     if enabled and hint_position then
         -- Font:getFace can open font files. Do it when settings change, outside paint.
         self.faces = {}
-        for _, size in ipairs(HINT_FONT_SIZES) do
-            local face = Font:getFace("smallinfofont", size)
+        local family = appearance.face or "smallinfofont"
+        local preferred_size = appearance.size or DEFAULT_HINT_FONT_SIZE
+        for size = preferred_size, MIN_HINT_FONT_SIZE, -2 do
+            local face = Font:getFace(family, size)
             if face then self.faces[#self.faces + 1] = face end
         end
     end
@@ -96,7 +103,7 @@ function Overlay:scan(first, last, width, height)
     local marks = {}
     local node = {}
     local start = document:getPrevVisibleWordStart(first) or first
-    for _ = 1, MAX_WORDS_SCANNED do
+    for order = 1, MAX_WORDS_SCANNED do
         if not start or (last and document:compareXPointers(start, last) ~= 1) then break end
         local finish = document:getNextVisibleWordEnd(start)
         if not finish or document:compareXPointers(start, finish) ~= 1 then break end
@@ -123,7 +130,7 @@ function Overlay:scan(first, last, width, height)
                     marks[#marks + 1] = {
                         key = key, text = text, pos0 = start, pos1 = finish, boxes = boxes,
                         hint_text = whole and hint and #hint <= MAX_HINT_BYTES and hint or nil,
-                        auto = auto, order = #marks + 1,
+                        auto = auto, order = order,
                     }
                     if #marks == MAX_MARKED_WORDS then break end
                 end
@@ -154,9 +161,11 @@ local function blank(buffer, x, y, w, h, background, budget)
     return true
 end
 
-local function inkEdge(buffer, box, background, budget)
+local function inkEdge(buffer, box, background, budget, from_bottom)
     -- Word boxes describe selections and can include vertical leading.
-    for y = box.y, box.y + box.h - 1 do
+    local first, last = box.y, box.y + box.h - 1
+    if from_bottom then first, last = last, first end
+    for y = first, last, from_bottom and -1 or 1 do
         local clear = blank(buffer, box.x, y, box.w, 1, background, budget)
         if clear == nil then return end
         if not clear then return y end
@@ -220,10 +229,10 @@ function Overlay:placeHint(mark, source, limits, obstacles, budget)
                 end
                 local size = measurements[index]
                 if size and size.h > 0 then
-                    local depth = math.max(0, math.min(3 * pad, math.floor((size.w - pad) / 2)))
+                    local depth = self.hint_caret and math.max(0, math.min(3 * pad, math.floor((size.w - pad) / 2)))
                     local centered = math.floor(anchor.x + (anchor.w - size.w) / 2)
                     local x = math.max(pad, math.min(centered, limits.width - size.w - pad))
-                    local height = size.h + 3 * pad + depth
+                    local height = size.h + 2 * pad + (depth and pad + depth or 0)
                     local start = above and edge - self.hint_gap - height or edge + self.hint_gap
                     for shift = 0, math.floor(face.size / 3) do
                         local top = start + (above and -shift or shift)
@@ -238,15 +247,20 @@ function Overlay:placeHint(mark, source, limits, obstacles, budget)
                             if clear == nil then return end
                             if clear then
                                 obstacles[#obstacles + 1] = rect
-                                local text_top = top + (above and pad or depth + 2 * pad)
-                                local word_center = math.floor(anchor.x + (anchor.w - pad) / 2)
-                                local caret_center = math.max(x + depth, math.min(word_center, x + size.w - depth - pad))
-                                return {
+                                local text_top = top + (not above and depth and depth + 2 * pad or pad)
+                                local hint = {
                                     rect = rect, face = face, background = background,
                                     pen_x = x - size.left, baseline = text_top + size.top,
-                                    guide_y = above and text_top + size.h + pad or top + depth,
-                                    guide_center = caret_center, guide_depth = depth, above = above,
                                 }
+                                if depth then
+                                    local word_center = math.floor(anchor.x + (anchor.w - pad) / 2)
+                                    hint.guide_center = math.max(x + depth,
+                                        math.min(word_center, x + size.w - depth - pad))
+                                    hint.guide_y = above and text_top + size.h + pad or top + depth
+                                    hint.guide_depth = depth
+                                    hint.above = above
+                                end
+                                return hint
                             end
                         end
                     end
@@ -266,9 +280,17 @@ function Overlay:placeHint(mark, source, limits, obstacles, budget)
     return result
 end
 
-local function lineBox(box, thickness)
+local function underlineBox(box, thickness, source, bottom, budget)
     local line = math.min(box.h, thickness)
-    return { x = box.x, y = box.y + box.h - line, w = box.w, h = line }
+    local y = box.y + box.h - line
+    if source then
+        local background = brightness(source, 0, box.y + math.floor(box.h / 2))
+        local ink_bottom = inkEdge(source, box, background, budget, true)
+        if not ink_bottom then return end
+        y = math.min(ink_bottom + 2 * line, bottom - line)
+        if y <= ink_bottom or not blank(source, box.x, y, box.w, line, background, budget) then return end
+    end
+    return { x = box.x, y = y, w = box.w, h = line }
 end
 
 local function autoLess(a, b)
@@ -298,10 +320,11 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
     local number = document:getCurrentPage(true)
     local current_pos = document:getCurrentPos()
     local line_spacing = document.configurable and document.configurable.line_spacing
+    local selection = self.reader_highlight and self.reader_highlight.hold_pos
     local cached = self.page
     if cached and cached.number == number and cached.pos == current_pos
         and cached.width == width and cached.height == height and cached.hint_bottom == hint_bottom
-        and cached.line_spacing == line_spacing then
+        and cached.line_spacing == line_spacing and cached.selection == selection then
         return cached.marks
     end
     -- The Lua wrapper cannot forward CRE's internal-page flag. Only books with
@@ -322,25 +345,24 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
     for _, mark in ipairs(marks) do
         if mark.auto then automatic[#automatic + 1] = mark else manual[#manual + 1] = mark end
     end
-    if self.hint_position and source and self.faces[1] then
-        local obstacles = {}
-        if self.style and self.style ~= "gray" then
-            for _, mark in ipairs(manual) do
-                for _, box in ipairs(mark.boxes) do
-                    obstacles[#obstacles + 1] = lineBox(box, self.thickness)
-                end
+    local obstacles = {}
+    local budget = { left = MAX_LAYOUT_PIXELS }
+    if self.style and self.style ~= "gray" then
+        for _, mark in ipairs(manual) do
+            for _, box in ipairs(mark.boxes) do
+                box.underline = underlineBox(box, self.thickness, source, hint_bottom, budget)
+                if box.underline then obstacles[#obstacles + 1] = box.underline end
             end
         end
+    end
+    if self.hint_position and source and self.faces[1] then
         local limits = { width = width, top = document:getHeaderHeight(), bottom = hint_bottom }
-        local budget = { left = MAX_LAYOUT_PIXELS }
         for _, mark in ipairs(manual) do
             mark.hint = self:placeHint(mark, source, limits, obstacles, budget)
         end
         table.sort(automatic, autoLess)
-        local selected, count = {}, 0
-        local cap = self.auto and self.auto.density or 0
+        local selected = {}
         for _, mark in ipairs(automatic) do
-            if count >= cap then break end
             if autoAllowed(mark, selected) then
                 local hint = self.auto.hint(mark.key, mark.auto.canonical)
                 hint = hint and Words.clean(hint) or nil
@@ -351,7 +373,6 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
                     if placed then
                         mark.hint = placed
                         selected[#selected + 1] = mark
-                        count = count + 1
                     end
                 end
             end
@@ -361,7 +382,7 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
     marks = manual
     self.page = {
         number = number, pos = current_pos, width = width, height = height,
-        hint_bottom = hint_bottom, line_spacing = line_spacing, marks = marks,
+        hint_bottom = hint_bottom, line_spacing = line_spacing, selection = selection, marks = marks,
     }
     return marks
 end
@@ -373,8 +394,8 @@ function Overlay:paintMark(buffer, x, y, box, ink, dark)
         else
             buffer:darkenRect(x + box.x, y + box.y, box.w, box.h, 0.15)
         end
-    else
-        local line = lineBox(box, self.thickness)
+    elseif box.underline then
+        local line = box.underline
         if self.style == "dotted" then
             for offset = 0, line.w - 1, line.h * 3 do
                 buffer:paintRect(x + line.x + offset, y + line.y, math.min(line.h, line.w - offset), line.h, ink)
@@ -451,7 +472,7 @@ function Overlay:paint(buffer, x, y)
             if hint_box then
                 RenderText:renderUtf8Text(buffer, x + hint.pen_x, y + hint.baseline,
                     hint.face, mark.hint_text, true, false, ink)
-                paintHintGuide(buffer, x, y, hint, self.thickness, ink)
+                if hint.guide_depth then paintHintGuide(buffer, x, y, hint, self.thickness, ink) end
             end
             rendered[#rendered + 1] = {
                 hint_box = hint_box, auto = mark.auto and true or false,

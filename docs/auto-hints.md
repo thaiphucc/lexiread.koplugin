@@ -1,7 +1,7 @@
 # Automatic Word Wise hints
 
-Automatic hints are a second way for a word to receive a short gloss on the
-reading page. They do not wait for the lookup threshold.
+LexiRead can show a short gloss after repeated lookups, when the reader asks
+for a hint, or automatically based on the word's metadata.
 
 The lookup threshold still controls word marks and review-card creation. A
 small caret points from an automatic hint to its word. Tapping the hint records
@@ -14,6 +14,7 @@ one lookup and opens the dictionary.
 | Automatic hint is displayed | unchanged | none | none |
 | Automatic hint is tapped | +1 | governed by the threshold | governed by the threshold |
 | Word is held for a dictionary lookup | +1 | governed by the threshold | governed by the threshold |
+| Reader selects **I don't know this word** | unchanged | enabled with the manual hint | governed by the threshold |
 | Word is marked known or hidden | unchanged | suppressed | suppressed |
 
 This keeps the reading page quiet. The reader can ignore a hint, tap it for the
@@ -27,10 +28,10 @@ The settings live under **Tools > LexiRead > Word Wise > Automatic hints**.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `auto_hints` | on | Master switch for automatic hints |
-| `auto_hint_density` | Balanced | Few, Balanced or More; the visibility tier and the per-page cap |
+| `auto_hint_density` | Balanced | **Word difficulty** offers Rare academic words, Balanced, or Broader support |
 | `auto_hint_technical` | off | Allow entries with a technical label |
 | `auto_hint_subject` | off | Allow entries with subject labels such as LAW or MEDICINE |
-| `auto_hint_awl` | on | Promote W3/S3 academic-word-list candidates within the selected density |
+| `auto_hint_awl` | on | Promote W3/S3 academic-word-list candidates within the selected difficulty |
 
 The controls are disabled when Word Wise is off, the definition source is
 empty, or the metadata database is missing. They do not open a separate
@@ -75,14 +76,14 @@ rule-based rather than a single weighted score.
 3. Exclude words whose entry consists entirely of domain-specific senses
    unless the matching technical or subject switch is enabled. If an entry has
    both flags, both switches must be enabled.
-4. Assign a tier from the remaining labels:
-   - Tier 1: W3 or S3 with Communication band 1-2, with AWL promotion.
-   - Tier 2: no W/S label, Communication band 1, and at least seven characters.
-   - Tier 3: no W/S label, no Communication band, and at least seven characters.
-5. Hide candidates above the selected density tier:
-   - Few: tier 1 only, at most one hint per page.
-   - Balanced: tiers 1-2, at most three hints per page.
-   - More: tiers 1-3, at most five hints per page.
+4. Assign a tier from the remaining labels.
+   - Tier 1 is W3 or S3 with AWL promotion.
+   - Tier 2 adds other W3/S3 words and words without W/S in Communication band 1 with at least seven characters.
+   - Tier 3 adds words without W/S in Communication band 2 with at least seven characters.
+5. **Rare academic words** uses tier 1. **Balanced** includes tiers 1 and 2.
+   **Broader support** includes all three tiers. Without a frequency or
+   Communication label, a word can get a hint through lookups or a manual
+   request. Difficulty is independent of the number of hints on a page.
 6. Rank within the page by tier, then lower written/spoken frequency, lower
    Communication band, AWL membership, and finally the formal/informal style
    flag. This is a deterministic order, not a learned model.
@@ -95,11 +96,10 @@ Examples from the bundled database:
 | Word | Relevant labels | Result |
 | --- | --- | --- |
 | argument | W1, S1, Communication 3 | excluded |
-| analysis | W3, S3, Communication 2, AWL | tier 1; eligible at every density |
+| analysis | W3, S3, Communication 2, AWL | tier 1 at every difficulty |
 | abandon | W3, Communication 2, AWL | tier 1 |
 | ubiquitous | Communication 1, no W/S, length 10 | tier 2 |
-| conundrum | no W/S, no Communication, length 9 | tier 3; More only |
-| entropy | technical, no W/S | excluded unless technical is enabled |
+| conundrum | no W/S, no Communication | qualifies by repeated lookup or explicit request |
 
 ## Hint text
 
@@ -110,6 +110,12 @@ dictionary entry or a repeated headword.
 2. Otherwise use the bundled learning glossary, which is available offline.
 3. If neither source has a usable complete gloss, do not paint a hint. The word
    is still available through the normal dictionary lookup flow.
+
+**I don't know this word** uses a valid cached short definition or a matching
+gloss from the built-in database, even for a word without Longman metadata.
+The request applies across books and reactivates a Known or Hidden word. It
+leaves the lookup count and review schedule unchanged. Marking the word Known
+or Hidden clears the request.
 
 The Longman metadata database is not used to read definitions. The selected
 StarDict dictionary remains the full lookup source; the bundled glossary is the
@@ -126,6 +132,8 @@ It never shortens the text. If no side has room, no automatic hint is shown.
   hints and use the page background for contrast.
 - A caret points from the visible gloss to the word. It faces down for a
   hint above the word and up for a hint below it.
+- **Hint appearance** offers font, size, and a choice of caret or plain text
+  under **Definitions on page**.
 - **Word Wise → Definitions on page → Hint spacing** adjusts the gap between
   the caret and the word. The default is **Comfortable**. LexiRead also checks
   for clear space between the hint and the neighboring line. If both gaps

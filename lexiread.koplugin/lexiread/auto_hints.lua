@@ -1,14 +1,5 @@
 local AutoHints = {}
 
--- The mode is both a visibility floor and a page-density ceiling:
--- Few = strongest academic words only, Balanced = normal reading help,
--- More = include rare words with no W/S label.
-local CAPS = { 1, 3, 5 }
-
-function AutoHints.cap(mode)
-    return CAPS[mode] or CAPS[2]
-end
-
 -- Every field stays independent. This is a rule set, not a weighted
 -- "difficulty" score: W/S frequency decides exclusion, Communication 9000 is
 -- a separate reading band, AWL only promotes a candidate inside the chosen
@@ -32,10 +23,11 @@ function AutoHints.classify(row, settings)
     if (w == 3 or s == 3) and communication <= 2 then
         tier = 2
         if awl then tier = 1 end
-    elseif not w and not s and communication == 1 and length >= 7 then
-        tier = 2
-    elseif not w and not s and communication == 0 and length >= 7 then
-        tier = 3
+    elseif not w and not s and length >= 7 then
+        -- A Communication band establishes reading frequency in the absence
+        -- of W/S. Supplemental labels alone do not make a word eligible.
+        if communication == 1 then tier = 2 end
+        if communication == 2 then tier = 3 end
     end
     if not tier then return end
     local mode = settings.mode or 2

@@ -10,6 +10,37 @@ Navigation.HINT_SPACING = {
     { label = _("Wide"), gap = 6 },
 }
 Navigation.DEFAULT_HINT_SPACING = 2
+Navigation.OPTIONS = {
+    auto_hint_density = {
+        { label = _("Rare academic words") },
+        { label = _("Balanced") },
+        { label = _("Broader support") },
+        default = 2,
+    },
+    hint_font = {
+        { label = _("Sans serif"), value = "smallinfofont" },
+        { label = _("Bold sans serif"), value = "smallinfofontbold" },
+        { label = _("Monospace"), value = "smallinfont" },
+        default = 1,
+    },
+    hint_font_size = {
+        { label = _("Default") },
+        { label = _("Small"), value = 12 },
+        { label = _("Medium"), value = 16 },
+        { label = _("Large"), value = 20 },
+        default = 1,
+    },
+    hint_visual_style = {
+        { label = _("Caret"), value = "caret" },
+        { label = _("Plain text"), value = "plain" },
+        default = 1,
+    },
+}
+
+function Navigation.option(key, index)
+    local options = Navigation.OPTIONS[key]
+    return options[index] or options[options.default]
+end
 
 function Navigation.hint_spacing(index)
     return Navigation.HINT_SPACING[index] or Navigation.HINT_SPACING[Navigation.DEFAULT_HINT_SPACING]
@@ -53,7 +84,8 @@ function Navigation.wordwise_enabled(state, id)
     if (state.overlay_enabled or 1) == 0 then return false end
     local dictionary = state.dictionary or ""
     if id == "show_hints" then return dictionary ~= "" end
-    if id == "position" or id == "hint_spacing" then
+    if id == "position" or id == "hint_spacing" or id == "hint_appearance" or Navigation.OPTIONS[id] then
+        if id == "auto_hint_density" and state.metadata_available == false then return false end
         return dictionary ~= "" and (state.overlay_hints or 1) ~= 0
     end
     if id == "mark_style" then return (state.overlay_underline or 1) ~= 0 end
@@ -78,8 +110,7 @@ function Navigation.wordwise_group_state(state, id)
         if (state.dictionary or "") == "" then return _("Choose a dictionary") end
         if state.metadata_available == false then return _("Metadata missing") end
         if (state.auto_hints or 1) == 0 then return _("Off") end
-        local caps = { 1, 3, 5 }
-        return T(_("%1 per page"), caps[state.auto_density or 2] or 3)
+        return Navigation.option("auto_hint_density", state.auto_density).label
     end
     return ""
 end
@@ -96,6 +127,13 @@ local function wordwise_rows(state)
             id = "hint_spacing", text = _("Hint spacing"),
             mandatory = Navigation.hint_spacing(state.hint_spacing).label,
             help_text = _("Set the gap between a hint and its word. Hints also need space from the neighboring line."),
+        },
+        {
+            id = "hint_appearance", text = _("Hint appearance"), children = {
+                { id = "hint_font", text = _("Font") },
+                { id = "hint_font_size", text = _("Text size") },
+                { id = "hint_visual_style", text = _("Style") },
+            },
         },
         {
             id = "book_line_spacing", text = _("Line spacing for this book"),
@@ -116,9 +154,9 @@ local function wordwise_rows(state)
             help_text = _("Shows short glosses for words worth learning before you look them up. It never marks or schedules a word; tapping a hint counts as a lookup."),
         },
         {
-            id = "auto_density", text = _("Hints per page"),
-            mandatory = T(_("%1 per page"), ({ 1, 3, 5 })[state.auto_density or 2] or 3),
-            help_text = _("Few shows only the strongest academic candidates. Balanced also shows useful reading words. More adds rare words with no frequency label."),
+            id = "auto_hint_density", text = _("Word difficulty"),
+            mandatory = Navigation.option("auto_hint_density", state.auto_density).label,
+            help_text = _("Choose the range of words that qualify for automatic hints using Longman frequency and communication labels."),
         },
         {
             id = "auto_technical", text = _("Technical terms"), checked = state.auto_technical == 1,
@@ -130,7 +168,7 @@ local function wordwise_rows(state)
         },
         {
             id = "auto_awl", text = _("Prioritize Academic Word List"), checked = state.auto_awl ~= 0,
-            help_text = _("Promotes AWL words inside the selected density. It does not override the W1/S1 exclusion."),
+            help_text = _("Gives academic words priority within your difficulty setting."),
         },
     }
     local rows = {
@@ -141,7 +179,7 @@ local function wordwise_rows(state)
         },
         {
             id = "threshold", text = _("Minimum lookups"), mandatory = tostring(state.threshold or 3),
-            help_text = _("Controls word marks and review cards. Automatic hints have their own density control."),
+            help_text = _("Controls when repeated lookups add a word mark, hint, and review card."),
         },
         {
             id = "definitions", text = _("Definitions on page"),

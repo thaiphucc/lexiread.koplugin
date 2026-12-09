@@ -75,6 +75,15 @@ local function shorten(text, limit)
     return prefix:gsub("%s+$", "") .. "…"
 end
 
+local function bookTitle(event)
+    return event.book_title and event.book_title ~= "" and event.book_title or _("Unknown book")
+end
+
+local function holdItem(_, item)
+    if item and item.hold_callback then item.hold_callback() end
+    return true
+end
+
 local function timeline_text(entries)
     local sections = {}
     local day, book, chapter
@@ -84,7 +93,7 @@ local function timeline_text(entries)
             day, book, chapter = event_day, nil, nil
             sections[#sections + 1] = os.date("%a %d %b", event.looked_up_at)
         end
-        local title = event.book_title ~= "" and event.book_title or _("Unknown book")
+        local title = bookTitle(event)
         if title ~= book then
             book, chapter = title, nil
             sections[#sections + 1] = "  " .. title
@@ -107,13 +116,84 @@ function Library.timeline_text(entries)
     return timeline_text(entries)
 end
 
+local function showLookupContext(plugin, event, cancel_label, show_actions, close)
+    local sections = {}
+    if event.author and event.author ~= "" then
+        sections[#sections + 1] = RichText.meta(event.author)
+    end
+    if event.chapter and event.chapter ~= "" then
+        sections[#sections + 1] = RichText.meta(event.chapter)
+    end
+    if event.looked_up_at then
+        sections[#sections + 1] = RichText.meta(T(_("%1, %2"),
+            os.date("%x", event.looked_up_at), os.date("%H:%M", event.looked_up_at)))
+    end
+    if event.source == "history" then
+        sections[#sections + 1] = RichText.meta(_("Imported history"))
+    end
+    sections[#sections + 1] = RichText.heading(_("Reading context"))
+    if event.excerpt and event.excerpt ~= "" then
+        sections[#sections + 1] = RichText.context(event.excerpt)
+    else
+        sections[#sections + 1] = "<p>" .. RichText.paragraph(_("No reading context saved")) .. "</p>"
+    end
+
+    local dialog
+    local buttons = {}
+    if show_actions then
+        local can_open, reason = Jump.canOpen(plugin, event)
+        if can_open then
+            buttons[#buttons + 1] = {
+                text = _("Open passage"),
+                callback = function()
+                    plugin:run(function()
+                        Jump.to(plugin, event, function()
+                            UIManager:close(dialog)
+                            if close then close() end
+                        end)
+                    end, true)
+                end,
+            }
+        else
+            sections[#sections + 1] = RichText.meta(reason)
+        end
+    end
+    buttons[#buttons + 1] = {
+        text = cancel_label,
+        font_bold = false,
+        callback = function() UIManager:close(dialog) end,
+    }
+    dialog = TextViewer:new{
+        title = bookTitle(event),
+        title_shrink_font_to_fit = true,
+        text = RichText.document(table.concat(sections)),
+        text_format = "html",
+        show_menu = false,
+        height = math.min(math.floor(Screen:getHeight() * 0.82), Screen:scaleBySize(460)),
+        buttons_table = { buttons },
+    }
+    UIManager:show(dialog)
+end
+
+function Library.showLookupEvent(plugin, event, close)
+    showLookupContext(plugin, event, _("Cancel"), true, close)
+end
+
+function Library.showLookupContext(plugin, event)
+    showLookupContext(plugin, event, _("Back"), false)
+end
+
 function Library.showTimeline(plugin, word, offset, close_parent)
     local db = plugin:database()
     local entries = db:timeline(word.key, TIMELINE_SIZE, offset)
     local menu
     local function backToWord()
-        -- The profile remains underneath the timeline.
+        -- The profile or list remains underneath the timeline.
         if menu then UIManager:close(menu) end
+    end
+    local function returnToReading()
+        UIManager:close(menu)
+        if close_parent then close_parent() end
     end
     menu = Menu:new{
         title = T(_("Lookups for %1"), word.label), width = Screen:getWidth(), height = Screen:getHeight(),
@@ -121,6 +201,7 @@ function Library.showTimeline(plugin, word, offset, close_parent)
         items_per_page = TIMELINE_SIZE,
         title_bar_left_icon = "chevron.left",
         onLeftButtonTap = backToWord,
+        onMenuHold = holdItem,
         with_bottom_line = true,
     }
     local items = {}
@@ -137,7 +218,7 @@ function Library.showTimeline(plugin, word, offset, close_parent)
                 text_bgcolor = require("ffi/blitbuffer").COLOR_LIGHT_GRAY, select_enabled = false,
             }
         end
-        local title = event.book_title ~= "" and event.book_title or _("Unknown book")
+        local title = bookTitle(event)
         if title ~= book then
             book, chapter = title, nil
             items[#items + 1] = { text = title, bold = true, select_enabled = false }
@@ -149,26 +230,21 @@ function Library.showTimeline(plugin, word, offset, close_parent)
                 items[#items + 1] = { text = chapter, select_enabled = false }
             end
         end
-        local can_jump = type(event.book_path) == "string" and event.book_path ~= ""
-            and type(event.locator) == "string" and event.locator ~= ""
-        local entry = {
+        local excerpt = shorten(event.excerpt, 42)
+        items[#items + 1] = {
             -- Native single-line rows clip by pixels. Keep this limit under
             -- the row width so the word-boundary ellipsis survives rendering.
-            text = event.excerpt ~= "" and shorten(event.excerpt, 42) or _("No reading context saved"),
-            mandatory = can_jump and os.date("%H:%M", event.looked_up_at) or _("No position"),
-            select_enabled = can_jump,
-        }
-        if can_jump then
-            entry.callback = function()
+            text = excerpt ~= "" and excerpt or _("No reading context saved"),
+            mandatory = os.date("%H:%M", event.looked_up_at),
+            callback = function()
                 plugin:run(function()
-                    Jump.to(plugin, event, function()
-                        UIManager:close(menu)
-                        if close_parent then close_parent() end
-                    end)
+                    Library.showLookupEvent(plugin, event, returnToReading)
                 end, true)
-            end
-        end
-        items[#items + 1] = entry
+            end,
+            hold_callback = function()
+                plugin:run(function() Library.showLookupContext(plugin, event) end, true)
+            end,
+        }
     end
     if offset > 0 then
         items[#items + 1] = {
@@ -193,7 +269,7 @@ function Library.showTimeline(plugin, word, offset, close_parent)
     UIManager:show(menu)
 end
 
-function Library.showProfile(plugin, key, on_change)
+function Library.showProfile(plugin, key, on_change, options)
     local db = plugin:database()
     local word = db:getWord(key)
     if not word then return end
@@ -208,7 +284,7 @@ function Library.showProfile(plugin, key, on_change)
             plugin:createCards(key)
             UIManager:close(dialog)
             if on_change then on_change() end
-            Library.showProfile(plugin, key, on_change)
+            Library.showProfile(plugin, key, on_change, options)
         end, true)
     end
     local function requestStatus(status)
@@ -223,19 +299,19 @@ function Library.showProfile(plugin, key, on_change)
             changeStatus(status)
         end
     end
-    local buttons = {}
-    if plugin.document then
-        buttons[#buttons + 1] = {
-            {
-                text = _("Lookup history"),
-                callback = function()
-                    plugin:run(function()
-                        Library.showTimeline(plugin, word, 0, function() UIManager:close(dialog) end)
-                    end, true)
-                end,
-            },
-        }
-    end
+    local buttons = { {
+        {
+            text = _("Lookup history"),
+            callback = function()
+                plugin:run(function()
+                    Library.showTimeline(plugin, word, 0, function()
+                        UIManager:close(dialog)
+                        if options and options.close_parent then options.close_parent() end
+                    end)
+                end, true)
+            end,
+        },
+    } }
     buttons[#buttons + 1] = {
         {
             text = word.status == "known" and _("Start helping again") or _("Mark as known"),
@@ -248,9 +324,9 @@ function Library.showProfile(plugin, key, on_change)
         },
     }
     buttons[#buttons + 1] = {
-        { text = _("Back to LexiRead"), font_bold = false, callback = function()
+        { text = options and options.back_text or _("Back to LexiRead"), font_bold = false, callback = function()
             UIManager:close(dialog)
-            if plugin.showLexiReadMenu then plugin:showLexiReadMenu() end
+            if not options and plugin.showLexiReadMenu then plugin:showLexiReadMenu() end
         end },
     }
     local hint_source = plugin:hintDictionary()
@@ -334,6 +410,7 @@ function Library.show(plugin)
     local empty = db:wordCount() == 0
     local state = { search = "", filter = filters[1], sort = sorts[1], offset = 0 }
     local menu
+    local function closeMenu() UIManager:close(menu) end
     local function refresh()
         local results = db:list(Words.key(state.search), state.filter[1], state.sort[1], PAGE_SIZE + 1, state.offset)
         if #results == 0 and state.offset > 0 then
@@ -368,7 +445,14 @@ function Library.show(plugin)
                 mandatory = display.mandatory,
                 bold = true,
                 callback = function()
-                    plugin:run(function() Library.showProfile(plugin, row.key, refresh) end, true)
+                    plugin:run(function()
+                        Library.showProfile(plugin, row.key, refresh, {
+                            back_text = _("Back"), close_parent = closeMenu,
+                        })
+                    end, true)
+                end,
+                hold_callback = function()
+                    plugin:run(function() Library.showTimeline(plugin, row, 0, closeMenu) end, true)
                 end,
             }
         end
@@ -389,6 +473,7 @@ function Library.show(plugin)
         title = _("My words"), width = width, height = Screen:getHeight(),
         is_popout = false, is_borderless = true, single_line = true, is_enable_shortcut = false,
         items_per_page = MENU_ROWS,
+        onMenuHold = holdItem,
         onLeftButtonTap = function() backItem(plugin, menu).callback() end,
         custom_title_bar = ListHeader:new{
             title_options = {

@@ -7,9 +7,9 @@ LexiRead can return to the passage where a word was looked up. The feature uses 
 1. Open a word profile from the dictionary popup, My words, or This book.
 2. Open **Lookup history**.
 3. Review the dated, grouped entries. Each selectable entry shows the saved sentence and time.
-4. Tap an entry to return to that location.
+4. Tap an entry to read the saved context and choose **Open passage** or **Cancel**. Holding a row opens just the excerpt.
 
-The history row is selectable only when both a book path and a locator are saved. Imported history without a locator stays visible but is not a navigation target.
+The context viewer opens for every record. **Open passage** is available when both a book path and a usable locator are saved. The viewer gives the reason when a record cannot be opened.
 
 ## Navigation behavior
 

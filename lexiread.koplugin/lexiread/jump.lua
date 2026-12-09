@@ -16,64 +16,96 @@ function Jump.resolve(event)
     local page = locator:match("^page:(%d+)$")
     if page then
         page = tonumber(page)
-        if not page or page < 1 then return nil, _("The saved reading position is invalid.") end
+        if not page or page < 1 or page == math.huge then
+            return nil, _("The saved reading position is invalid.")
+        end
         return { kind = "page", page = page, book_path = event.book_path }
     end
     if locator:match("^page:") then return nil, _("The saved reading position is invalid.") end
     return { kind = "xpointer", locator = locator, book_path = event.book_path }
 end
 
-function Jump.inDocument(ui, event)
-    if not ui or not ui.document then return false, _("This book cannot navigate to the saved position.") end
-    local target, reason = Jump.resolve(event)
-    if not target then return false, reason end
+local function moveTo(ui, target)
+    local unsupported = _("This book cannot navigate to the saved position.")
     if target.kind == "page" then
-        local count = ui.document:getPageCount()
-        if type(count) ~= "number" or target.page > count then
-            return false, _("The saved page is outside this book.")
-        end
         local navigator = ui.paging or ui.rolling
-        if not navigator or type(navigator.onGotoPage) ~= "function" then
-            return false, _("This book cannot navigate to the saved position.")
+        if not navigator or type(navigator.onGotoPage) ~= "function" then return nil, unsupported end
+        local ok, count = pcall(ui.document.getPageCount, ui.document)
+        if not ok then
+            logger.warn("LexiRead could not read the page count:", count)
+            return nil, unsupported
         end
-        local ok = pcall(navigator.onGotoPage, navigator, target.page)
-        return ok, ok and nil or _("The reader could not open the saved page.")
+        if type(count) ~= "number" or target.page > count then
+            return nil, _("The saved page is outside this book.")
+        end
+        return function() return navigator:onGotoPage(target.page) end
     end
     if not ui.rolling or type(ui.rolling.onGotoXPointer) ~= "function" then
-        return false, _("This book cannot navigate to the saved position.")
+        return nil, unsupported
     end
-    local ok, page = pcall(ui.document.getPageFromXPointer, ui.document, target.locator)
-    if not ok or type(page) ~= "number" or page < 1 then
-        return false, _("The saved reading position is no longer valid.")
+    local document = ui.document
+    local ok, valid
+    if document.isXPointerInDocument then
+        ok, valid = pcall(document.isXPointerInDocument, document, target.locator)
+    else
+        local page
+        ok, page = pcall(document.getPageFromXPointer, document, target.locator)
+        if ok then valid = type(page) == "number" and page >= 1 else valid = page end
     end
-    ok = pcall(ui.rolling.onGotoXPointer, ui.rolling, target.locator)
-    return ok, ok and nil or _("The reader could not open the saved position.")
+    if not ok then logger.warn("LexiRead could not check the saved reading position:", valid) end
+    if not ok or not valid then return nil, _("The saved reading position is no longer valid.") end
+    return function() return ui.rolling:onGotoXPointer(target.locator) end
+end
+
+local function navigate(action)
+    local ok, result = pcall(action)
+    if ok and result ~= false then return true end
+    if not ok then logger.warn("LexiRead could not jump to saved reading position:", result) end
+    return false, _("The reader could not open the saved position.")
+end
+
+local function prepare(ui, event)
+    local target, reason = Jump.resolve(event)
+    if not target then return nil, reason end
+    if not ui or not ui.document then
+        return nil, _("Open a book before returning to a lookup.")
+    end
+    if ui.document.file == target.book_path then
+        local action, detail = moveTo(ui, target)
+        if not action then return nil, detail end
+        return target, action
+    end
+    if lfs.attributes(target.book_path, "mode") ~= "file" then
+        return nil, _("The book is no longer at its saved location.")
+    end
+    if type(ui.switchDocument) ~= "function" then return nil, _("The reader cannot switch books here.") end
+    local DocumentRegistry = require("document/documentregistry")
+    if not DocumentRegistry:hasProvider(target.book_path) then
+        return nil, _("The reader does not support this book.")
+    end
+    return target
+end
+
+function Jump.canOpen(plugin, event)
+    local target, result = prepare(plugin and plugin.ui, event)
+    if not target then return false, result end
+    return true
 end
 
 function Jump.to(plugin, event, close)
-    local target, reason = Jump.resolve(event)
-    if not target then
+    local ui = plugin and plugin.ui
+    local target, action = prepare(ui, event)
+    local function fail(reason)
         if plugin and plugin.notify then plugin:notify(reason, 3) end
         return false
     end
-    local ui = plugin and plugin.ui
-    if not ui or not ui.document then
-        if plugin and plugin.notify then plugin:notify(_("Open a book before returning to a lookup."), 3) end
-        return false
+    if not target then return fail(action) end
+    if action then
+        local ok, reason = navigate(action)
+        if not ok then return fail(reason) end
+        if close then close() end
+        return true
     end
-    if close then close() end
-
-    if ui.document.file == target.book_path then
-        local ok, detail = Jump.inDocument(ui, event)
-        if not ok and plugin.notify then plugin:notify(detail, 3) end
-        return ok
-    end
-
-    if lfs.attributes(target.book_path, "mode") ~= "file" then
-        if plugin.notify then plugin:notify(_("The book is no longer at its saved location."), 3) end
-        return false
-    end
-
     local function afterOpen(opened_ui)
         -- ReaderUI invokes this callback from init, before assigning
         -- ReaderUI.instance. The callback's self is the new reader.
@@ -83,19 +115,20 @@ function Jump.to(plugin, event, close)
             new_ui = ReaderUI.instance
         end
         if not new_ui or not new_ui.document or new_ui.document.file ~= target.book_path then
-            if plugin.notify then plugin:notify(_("The book opened, but LexiRead could not find its position."), 3) end
-            return
+            return fail(_("The book opened, but LexiRead could not find its position."))
         end
-        local ok, detail = Jump.inDocument(new_ui, event)
-        if not ok and plugin.notify then plugin:notify(detail, 3) end
+        local move, reason = moveTo(new_ui, target)
+        if not move then return fail(reason) end
+        local ok, detail = navigate(move)
+        if not ok then return fail(detail) end
     end
 
-    local ok, err = pcall(ui.switchDocument, ui, target.book_path, true, afterOpen)
-    if not ok then
-        logger.warn("LexiRead jump:", err)
-        if plugin.notify then plugin:notify(_("LexiRead could not open this book."), 3) end
-        return false
+    local ok, accepted = pcall(ui.switchDocument, ui, target.book_path, true, afterOpen)
+    if not ok or accepted == false then
+        if not ok then logger.warn("LexiRead could not switch books:", accepted) end
+        return fail(_("LexiRead could not open this book."))
     end
+    if close then close() end
     return true
 end
 

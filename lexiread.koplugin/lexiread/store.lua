@@ -127,8 +127,8 @@ function Store.open(sqlite, path, now)
         self.conn:exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 250;")
         self:transaction(function()
             local version = tonumber(self.conn:rowexec("PRAGMA user_version;"))
-            if version == 3 then return end
-            if version ~= 0 and version ~= 1 and version ~= 2 then
+            if version == 4 then return end
+            if version ~= 0 and version ~= 1 and version ~= 2 and version ~= 3 then
                 error("Unsupported LexiRead database schema: " .. tostring(version))
             end
             if version < 2 then
@@ -141,7 +141,11 @@ function Store.open(sqlite, path, now)
                 self.conn:exec(MIGRATE_V2)
                 self:write(UPDATE_STATS)
             end
-            self.conn:exec("ALTER TABLE definitions ADD COLUMN entry TEXT; PRAGMA user_version = 3;")
+            if version < 3 then self.conn:exec("ALTER TABLE definitions ADD COLUMN entry TEXT;") end
+            self.conn:exec([[ALTER TABLE words ADD COLUMN hint_requested INTEGER NOT NULL DEFAULT 0
+                CHECK (hint_requested IN (0, 1));
+                CREATE INDEX words_with_requested_hints ON words(key) WHERE hint_requested = 1;
+                PRAGMA user_version = 4;]])
         end)
     end)
     if not ok then
@@ -228,7 +232,21 @@ function Store:timeline(key, limit, offset)
 end
 
 function Store:setStatus(key, status)
-    self:write("UPDATE words SET status = ? WHERE key = ?;", status, key)
+    self:write([[UPDATE words SET status = ?,
+        hint_requested = CASE WHEN ? = 'tracked' THEN hint_requested ELSE 0 END
+        WHERE key = ?;]], status, status, key)
+end
+
+function Store:requestHint(word)
+    local key = Words.key(word)
+    if key == "" then return end
+    self:write([[INSERT INTO words (key, label, hint_requested) VALUES (?, ?, 1)
+        ON CONFLICT (key) DO UPDATE SET status = 'tracked', hint_requested = 1;]], key, Words.clean(word))
+    return key
+end
+
+function Store:requestedHints()
+    return self:query("SELECT key FROM words WHERE hint_requested = 1;")
 end
 
 local sorts = { count = "lookup_count DESC, key", recent = "last_lookup DESC, key", alphabet = "key" }
@@ -298,13 +316,14 @@ end
 
 -- A page's cursor depends on the last key, even when a dictionary had no
 -- result for that key. Callers can advance without marking misses as cached.
-function Store:missingDefinitions(dictionary, threshold, limit, after_key)
+function Store:missingDefinitions(dictionary, threshold, limit, after_key, include_missing_hints)
     if not dictionary or dictionary == "" or limit <= 0 then return {} end
     local rows = self:query([[SELECT key, label FROM words
         WHERE status = 'tracked' AND lookup_count >= ? AND key > ?
           AND NOT EXISTS (SELECT 1 FROM definitions
-                          WHERE word_key = words.key AND dictionary = ? AND entry <> '')
-        ORDER BY key LIMIT ?;]], threshold, after_key or "", dictionary, limit + 1)
+                          WHERE word_key = words.key AND dictionary = ? AND entry <> ''
+                              AND (? = 0 OR hint <> ''))
+        ORDER BY key LIMIT ?;]], threshold, after_key or "", dictionary, include_missing_hints and 1 or 0, limit + 1)
     if #rows <= limit then return rows end
     rows[limit + 1] = nil
     return rows, rows[limit].key
@@ -434,13 +453,27 @@ local BOOK_EVENTS = [[
             SELECT 1 FROM lookup_events WHERE book_title = book.title AND book_path <> '' AND book_path <> book.path
         )
     ), book_events AS (
-        SELECT word_key, source, chapter, was_known, book_path FROM lookup_events
+        SELECT * FROM lookup_events
         WHERE book_path <> '' AND book_path = (SELECT path FROM book)
         UNION ALL
-        SELECT word_key, source, chapter, was_known, book_path FROM lookup_events
+        SELECT * FROM lookup_events
         WHERE book_path = '' AND source = 'history' AND book_title = (SELECT title FROM matching_title)
     )
 ]]
+
+function Store:bookLookups(path, title, limit, offset)
+    return self:query(BOOK_EVENTS .. [[
+        SELECT book_events.*, words.label FROM book_events
+        JOIN words ON words.key = book_events.word_key
+        ORDER BY looked_up_at DESC, id DESC LIMIT ? OFFSET ?;]], path, title, limit, offset)
+end
+
+function Store:bookWords(path, title, limit, offset)
+    return self:query(BOOK_EVENTS .. [[
+        SELECT words.key, words.label, COUNT(*) AS lookups FROM book_events
+        JOIN words ON words.key = book_events.word_key GROUP BY words.key
+        ORDER BY lookups DESC, words.key LIMIT ? OFFSET ?;]], path, title, limit, offset)
+end
 
 function Store:bookSummary(path, title)
     return self:transaction(function()

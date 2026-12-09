@@ -17,10 +17,6 @@ local function lookupPluginItems()
     return lookup_items
 end
 
-local function isLexiRead(button, details_id, known_id)
-    return type(button) == "table" and (button.id == details_id or button.id == known_id)
-end
-
 local function visible(button)
     if type(button) ~= "table" or not button.id then return false end
     if type(button.show_func) == "function" then
@@ -35,14 +31,17 @@ end
 -- ZenOS flattens unknown buttons into its own rows. Its classifier is the
 -- clean integration point, but older/late-loaded ZenOS builds may not expose
 -- that module yet. Keep LexiRead actions reachable in both cases.
-function Compat.keepZenDictionaryButtons(ui, details_id, known_id)
+function Compat.keepZenDictionaryButtons(ui, ...)
     if not ui or not ui.zenos then return end
+    local ids = { ... }
+    local wanted = {}
+    for _, id in ipairs(ids) do wanted[id] = true end
     local items = lookupPluginItems()
     if type(items) == "table" then
         if type(items.settingForDictButton) == "function" and not installed_for[items] then
             local classify = items.settingForDictButton
             items.settingForDictButton = function(button)
-                if isLexiRead(button, details_id, known_id) then return "show_lexiread" end
+                if type(button) == "table" and wanted[button.id] then return "show_lexiread" end
                 return classify(button)
             end
             installed_for[items] = true
@@ -67,20 +66,17 @@ function Compat.keepZenDictionaryButtons(ui, details_id, known_id)
     DictQuickLookup.buildButtonLayout = function(self, ...)
         local buttons = build(self, ...)
         if type(buttons) ~= "table" then return buttons end
-        local ids = { [details_id] = true, [known_id] = true }
         local present = {}
         for row_index, row in ipairs(buttons) do
             for button_index, button in ipairs(row) do
-                if ids[button.id] then present[button.id] = true end
+                if wanted[button.id] then present[button.id] = true end
             end
         end
-        if present[details_id] and present[known_id] then return buttons end
-
         -- ZenOS's wrapper may have dropped one of our conditional buttons.
         -- Preserve the action it kept and append only the missing visible one.
         local extras = {}
         local specs = self.ui and self.ui.dictionary and self.ui.dictionary._dict_buttons
-        for id_index, id in ipairs({ details_id, known_id }) do
+        for _, id in ipairs(ids) do
             local spec = specs and specs[id]
             if spec and not present[id] then
                 local candidate = { id = id, popup = self, show_func = spec.show_func }
