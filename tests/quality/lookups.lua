@@ -5,12 +5,7 @@ local ReaderUI = require("apps/reader/readerui")
 local UIManager = require("ui/uimanager")
 local logger = require("logger")
 local output = assert(os.getenv("LEXIREAD_QUALITY_OUTPUT"))
-local Context = require("lexiread/context")
-if type(Context.hasWord) ~= "function" then
-    logger.info("LEXIREAD QUALITY SKIP", "anchored context previews are unavailable in this plugin version")
-    UIManager:scheduleIn(0.1, function() UIManager:quit(0) end)
-    return
-end
+local Context
 
 local function waitFor(label, predicate)
     for _ = 1, 100 do
@@ -96,6 +91,17 @@ local function run()
         assert(Device.screen.night_mode, "Night mode was not applied")
     end
     local plugin = ui.lexiread
+    Context = require("lexiread/context")
+    if type(Context.hasWord) ~= "function" then
+        logger.info("LEXIREAD QUALITY SKIP", "anchored context previews are unavailable in this plugin version")
+        return
+    end
+    logger.info("LEXIREAD QUALITY CONFIG",
+        "host=" .. tostring(os.getenv("LEXIREAD_QUALITY_HOST") or "stock"),
+        "color=" .. tostring(Device.screen.isColorEnabled and Device.screen:isColorEnabled() or false),
+        "night=" .. tostring(Device.screen.night_mode),
+        "width=" .. tostring(Device.screen:getWidth()),
+        "height=" .. tostring(Device.screen:getHeight()))
     local store = plugin:database()
     local Lookup = require("lexiread/lookup")
     local Library = require("lexiread/library")

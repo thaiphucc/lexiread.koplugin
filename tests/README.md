@@ -39,6 +39,11 @@ bash tests/windows.sh probe simpleui
 bash tests/quality/run.sh lookups .lexiread-local/books/alice.epub \
     .lexiread-local/ux/lookups 430 620
 
+# ZenOS, color, landscape; the companion archive lives in .lexiread-local.
+LEXIREAD_QUALITY_HOST=zenos LEXIREAD_QUALITY_COLOR=1 \
+    bash tests/quality/run.sh lookups .lexiread-local/books/alice.epub \
+    .lexiread-local/ux/lookups-zenos-color 800 600
+
 # Smoke-test a package ZIP rather than the working tree.
 LEXIREAD_QUALITY_PACKAGE=/path/to/lexiread.koplugin.zip \
     bash tests/quality/run.sh lookups .lexiread-local/books/alice.epub \

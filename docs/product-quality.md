@@ -20,6 +20,14 @@ bash tests/quality/run.sh test
 python3 tools/fetch_test_books.py
 bash tests/quality/run.sh lookups .lexiread-local/books/alice.epub .lexiread-local/ux/lookups-small 430 620
 bash tests/quality/run.sh lookups .lexiread-local/books/alice.epub .lexiread-local/ux/lookups-wide 600 800
+
+# Host, color and orientation examples.
+LEXIREAD_QUALITY_HOST=zenos LEXIREAD_QUALITY_COLOR=1 \
+    bash tests/quality/run.sh lookups .lexiread-local/books/alice.epub \
+    .lexiread-local/ux/lookups-zenos-color 800 600
+LEXIREAD_QUALITY_HOST=simpleui LEXIREAD_QUALITY_NIGHT=1 \
+    bash tests/quality/run.sh lookups .lexiread-local/books/alice.epub \
+    .lexiread-local/ux/lookups-simpleui-night 758 1024
 ```
 
 The deterministic test can use an installed Lua interpreter. The native probe expects a test book with the scripted lookup targets and requires a KOReader Linux runtime and graphical display. Its default runtime is `~/lexiread-test/install/lib/koreader`. Supply the runtime directory as the last argument when it lives elsewhere. The commands above use a pinned public-domain EPUB. Keep book text and reader data out of tracked artifacts unless cleared for use. Link the generated artifacts and review the relevant frames.

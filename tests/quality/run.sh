@@ -23,6 +23,11 @@ case "${1:-}" in
         runtime="${6:-$default_runtime}"
         [[ -f "$book" && -x "$runtime/reader.lua" ]] || { printf 'EPUB or KOReader runtime not found.\n' >&2; exit 2; }
         [[ "$width" =~ ^[1-9][0-9]*$ && "$height" =~ ^[1-9][0-9]*$ ]] || { printf 'Viewport must be in pixels.\n' >&2; exit 2; }
+        host="${LEXIREAD_QUALITY_HOST:-stock}"
+        case "$host" in
+            stock|zenos|simpleui) ;;
+            *) printf 'Unknown UI host: %s\n' "$host" >&2; exit 2 ;;
+        esac
         mkdir -p "$out"
         export LEXIREAD_QUALITY_OUTPUT
         LEXIREAD_QUALITY_OUTPUT="$(mktemp -d "$(realpath "$out")/lookups.XXXXXXXX")"
@@ -30,19 +35,41 @@ case "${1:-}" in
         export KO_HOME
         KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/quality-lookups.XXXXXXXX")"
         export EMULATE_READER=1
-        mkdir -p "$KO_HOME"/{books,patches,plugins}
+        export LEXIREAD_QUALITY_HOST="$host"
+        export LEXIREAD_QUALITY_COLOR="${LEXIREAD_QUALITY_COLOR:-0}"
+        export LEXIREAD_QUALITY_NIGHT="${LEXIREAD_QUALITY_NIGHT:-0}"
+        mkdir -p "$KO_HOME"/{books,patches,plugins,settings}
         cp "$book" "$KO_HOME/books/"
         if [[ -n "${LEXIREAD_QUALITY_PACKAGE:-}" ]]; then
             python3 -m zipfile -e "$LEXIREAD_QUALITY_PACKAGE" "$KO_HOME/plugins"
         else
             cp -a "$root/lexiread.koplugin" "$KO_HOME/plugins/"
         fi
+        if [[ "$host" != stock ]]; then
+            companion="$root/.lexiread-local/$host.koplugin.zip"
+            if [[ ! -f "$companion" ]]; then
+                printf 'LEXIREAD QUALITY SKIP host=%s missing=%s\n' "$host" "$companion"
+                printf 'Host %s unavailable; install its companion archive in .lexiread-local.\n' "$host" >&2
+                exit 3
+            fi
+            python3 -m zipfile -e "$companion" "$KO_HOME/plugins"
+        fi
+        if [[ "$host" == zenos ]]; then
+            mkdir -p "$KO_HOME/settings/ZenOS"
+            printf 'return { _meta = { quickstart_shown_for_version = "4.4.1", quickstart_completed = true } }\n' \
+                > "$KO_HOME/settings/ZenOS/config.lua"
+        elif [[ "$host" == simpleui ]]; then
+            mkdir -p "$KO_HOME/settings/simpleui"
+            printf 'return { simpleui_onboarding_done = true }\n' > "$KO_HOME/settings/simpleui/sui_settings.lua"
+        fi
         cp "$root/tests/quality/lookups.lua" "$KO_HOME/patches/2-lexiread-quality.lua"
         color=false
-        if [[ "${LEXIREAD_QUALITY_COLOR:-0}" == "1" ]]; then color=true; fi
+        if [[ "$LEXIREAD_QUALITY_COLOR" == "1" ]]; then color=true; fi
         printf 'return { sdl_window = { width = %s, height = %s }, color_rendering = %s }\n' \
             "$width" "$height" "$color" > "$KO_HOME/settings.reader.lua"
-        printf 'Evidence directory: %s\nTest profile: %s\n' "$LEXIREAD_QUALITY_OUTPUT" "$KO_HOME"
+        printf 'Host: %s\nColor: %s\nNight: %s\nViewport: %sx%s\nEvidence directory: %s\nTest profile: %s\n' \
+            "$host" "$color" "$LEXIREAD_QUALITY_NIGHT" "$width" "$height" \
+            "$LEXIREAD_QUALITY_OUTPUT" "$KO_HOME"
         cd "$runtime"
         log="$LEXIREAD_QUALITY_OUTPUT/probe.log"
         if timeout 90s ./reader.lua "$KO_HOME/books/$(basename "$book")" >"$log" 2>&1; then
@@ -62,6 +89,7 @@ case "${1:-}" in
         ;;
     *)
         printf 'Usage: %s test [koreader-runtime]\n       %s lookups <epub> <output-dir> [width height] [koreader-runtime]\n' "$0" "$0" >&2
+        printf 'Environment: LEXIREAD_QUALITY_HOST=stock|zenos|simpleui, LEXIREAD_QUALITY_COLOR=1, LEXIREAD_QUALITY_NIGHT=1\n' >&2
         exit 2
         ;;
 esac
