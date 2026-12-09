@@ -29,6 +29,23 @@ LexiRead helps readers understand the current passage and remember words they ch
 | My words and This book’s lookups | Recognize scope from the title, scan or page through entries, and open the appropriate detail. Keep reports read-only except for clearly actionable rows. Preserve the relevant filter and page when returning. |
 | Review | Identify the due word, read its answer and context, choose a grade with a visible interval, and undo an accidental grade. Closing the answer must leave the schedule unchanged. |
 | LexiRead submenu | Find reading and review actions first, read status in the submenu, and find settings under their relevant native menu group. |
+### Host entry points
+
+LexiRead keeps one native `addToMainMenu` submenu on every host. Host
+integration adds or preserves entry points without replacing the host's
+navigation:
+
+- Stock KOReader: the native LexiRead submenu is the entry point.
+- ZenOS: `showLexiReadMenu` uses the App Launcher resolver before walking the
+  stock menu tree, because Zen Mode can remove the Tools tab. Dictionary
+  actions use ZenOS's classifier when present; the inline tap guard only
+  compensates for ZenOS's post-hold tap suppression.
+- SimpleUI: a Quick Action (`lexiread_open`) is registered through the
+  documented external action API. It opens the same LexiRead surface; it does
+  not change SimpleUI tabs, windows, or global settings.
+
+Host state is per owner and released on close. A host being absent is a
+supported configuration, not a degraded mode that changes LexiRead data.
 
 Back restores the originating surface and its usable state. Close ends the current surface or session. Empty states explain the next action, if one exists. Errors say what happened and how to recover. Use the same label for the same action across surfaces and words that make sense to a reader. These are applications of status visibility, user control, consistency, and recognition. [Nielsen’s usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/)
 

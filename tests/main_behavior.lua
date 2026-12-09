@@ -66,7 +66,15 @@ package.loaded["logger"] = { warn = function() end }
 package.loaded["gettext"] = setmetatable({ ngettext = function(one) return one end }, {
     __call = function(_, text) return text end,
 })
-package.loaded["lexiread/compat"] = {}
+local current_host = "stock"
+package.loaded["lexiread/compat"] = {
+    detect = function() return current_host end,
+    installSimpleUI = function() return false end,
+    keepZenDictionaryButtons = function() end,
+    inlineOverrides = function(_, base) return base end,
+    forwardInlineTaps = function() end,
+    release = function() end,
+}
 package.loaded["lexiread/hint_quality"] = {
     code = function(word, text)
         if word == "argument" and text == "the act of arguing" then
@@ -305,9 +313,10 @@ end
 do
     local launcher = { title = "LexiRead", item_table = { { id = "book" } } }
     local menu_closed = false
+    local stale_target = { id = "lexiread", text = "LexiRead" }
     local menu = {
-        menu_items = { lexiread = { id = "lexiread" } },
-        tab_item_table = { { { id = "settings" } } },
+        menu_items = { lexiread = stale_target },
+        tab_item_table = { { stale_target } },
         menu_container = { {} },
         onShowMenu = function() error("ZenOS Back must not open the stock root menu") end,
         onCloseReaderMenu = function() menu_closed = true end,
@@ -318,10 +327,12 @@ do
     end }
     local saved_scanner = package.loaded["modules/menu/app_launcher/plugin_scan"]
     package.loaded["modules/menu/app_launcher/plugin_scan"] = scanner
+    current_host = "zenos"
     plugin.ui = { menu = menu }
     assert(plugin:showLexiReadMenu() == launcher)
     assert(menu_closed, "The stock menu must close before the ZenOS launcher opens")
     assert(hub.shown == 0, "ZenOS must not fall back to the stock floating menu")
+    current_host = "stock"
     package.loaded["modules/menu/app_launcher/plugin_scan"] = saved_scanner
 end
 

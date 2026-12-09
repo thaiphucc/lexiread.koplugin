@@ -69,6 +69,10 @@ function LexiRead:init()
         self.version = meta and meta.version or nil
     end
     self.ui.menu:registerToMainMenu(self)
+    self.host, self.host_instance = Compat.detect(self.ui)
+    Compat.installSimpleUI(self.ui, _("LexiRead"), function()
+        self:showLexiReadMenu()
+    end)
     if self.document and self.ui.dictionary then
         self:attachDictionary(self.ui.dictionary)
     end
@@ -411,6 +415,10 @@ function LexiRead:onInlineTap(gesture, hit)
 end
 
 function LexiRead:onReaderReady()
+    self.host, self.host_instance = Compat.detect(self.ui)
+    Compat.installSimpleUI(self.ui, _("LexiRead"), function()
+        self:showLexiReadMenu()
+    end)
     Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID, UNKNOWN_BUTTON_ID)
     if not self.update_startup_checked then
         self.update_startup_checked = true
@@ -431,12 +439,16 @@ function LexiRead:onReaderReady()
         function(err) logger.warn("LexiRead overlay:", err) end)
     self.overlay.reader_highlight = self.ui.highlight
     self.view:registerViewModule(self.name, self.overlay)
+    local base_overrides = {
+        "tap_forward", "tap_backward", "readermenu_tap", "readermenu_ext_tap",
+        "readerconfigmenu_tap", "readerconfigmenu_ext_tap", "tap_top_right_corner",
+        "readerfooter_tap",
+    }
     self.inline_zones = {{
         id = "lexiread_lookup",
         ges = "tap",
         screen_zone = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 },
-        overrides = { "tap_forward", "tap_backward", "readermenu_tap", "readermenu_ext_tap",
-            "readerconfigmenu_tap", "readerconfigmenu_ext_tap", "tap_top_right_corner", "readerfooter_tap" },
+        overrides = Compat.inlineOverrides(self.ui, base_overrides),
         handler = function(gesture) return self:onInlineTap(gesture) end,
     }}
     self.ui:registerTouchZones(self.inline_zones)
@@ -613,7 +625,7 @@ function LexiRead:onCloseDocument()
         UIManager:unschedule(self.definition_step)
         self.definition_step = nil
     end
-    Compat.releaseInlineTaps(self.ui)
+    -- release() also drops the SimpleUI action and host-owned patches.
     if self.inline_zones then self.ui:unRegisterTouchZones(self.inline_zones) end
     if self.overlay and self.view.view_modules[self.name] == self.overlay then
         self.view.view_modules[self.name] = nil
@@ -635,6 +647,8 @@ function LexiRead:onCloseDocument()
 end
 
 function LexiRead:onCloseWidget()
+    Compat.release(self.ui)
+    Hub.close()
     Hints.close()
     local store = self.store
     self.store = nil
@@ -770,9 +784,30 @@ function LexiRead:lexireadHubItems()
 end
 
 function LexiRead:showLexiReadMenu()
+    local menu = self.ui and self.ui.menu
+    local host = Compat.detect(self.ui)
+
+    -- Zen Mode removes the stock tools tab, and a cached tab table can still
+    -- contain a stale LexiRead entry. Use the public App Launcher resolver
+    -- first instead of walking a private menu tree that may be hidden.
+    if host == "zenos" then
+        if menu and menu.menu_container and menu.onCloseReaderMenu then
+            menu:onCloseReaderMenu()
+        end
+        local ok, scanner = pcall(require, "modules/menu/app_launcher/plugin_scan")
+        if ok and scanner and type(scanner.resolve) == "function" and scanner.SUBMENU then
+            local resolved, open = pcall(scanner.resolve, "lexiread", scanner.SUBMENU)
+            if resolved and type(open) == "function" then
+                local opened, launcher = pcall(open)
+                if opened and launcher then return launcher end
+                return UIManager:getTopmostVisibleWidget()
+            end
+        end
+        return Hub.show(self)
+    end
+
     -- Back returns to the same native menu location users open from
     -- KOReader, not to a separate floating settings dialog.
-    local menu = self.ui and self.ui.menu
     if not (menu and menu.onShowMenu) then return Hub.show(self) end
     if not menu.tab_item_table and menu.setUpdateItemTable then menu:setUpdateItemTable() end
     local target = menu.menu_items and menu.menu_items.lexiread
@@ -802,19 +837,6 @@ function LexiRead:showLexiReadMenu()
             if container.openMenu then container:openMenu(path, false) end
         end
         return container
-    end
-    -- ZenOS can move LexiRead out of the stock tab tree into its App
-    -- Launcher. Returning the root tab here would strand Back on a menu
-    -- that has none of the LexiRead entries.
-    if menu.menu_container and menu.onCloseReaderMenu then menu:onCloseReaderMenu() end
-    local ok, scanner = pcall(require, "modules/menu/app_launcher/plugin_scan")
-    if ok and scanner and scanner.resolve and scanner.SUBMENU then
-        local resolved, open = pcall(scanner.resolve, "lexiread", scanner.SUBMENU)
-        if resolved and type(open) == "function" then
-            local ok_open, launcher = pcall(open)
-            if ok_open and launcher then return launcher end
-            return UIManager:getTopmostVisibleWidget()
-        end
     end
     return Hub.show(self)
 end

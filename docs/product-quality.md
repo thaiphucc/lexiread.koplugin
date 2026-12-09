@@ -103,6 +103,22 @@ multiple viewports. Run them with local assets under `.lexiread-local/`; those
 assets and any copyrighted dictionaries stay private. Public CI runs only
 portable tests and packaging. Record any host or size class that was not run as
 **untested**.
+Host integration uses runtime capability detection: `ui.zenos`, legacy
+`ui.zen_ui`, `ui.simpleui`, and `PluginLoader` loaded/enabled records. The
+deterministic `host_integration` suite covers missing hosts, legacy ZenOS
+aliases, SimpleUI Quick Action owner handoff/unregister, ZenOS classifier
+fallback and patch restoration. The native probes log `LEXIREAD NATIVE HOST`
+and assert the SimpleUI `lexiread_open` registration; quality runs log both
+the requested and detected host.
+
+The 2026-12-09 post-integration matrix passed 13 cases: stock monochrome
+430×620, stock color 600×800, stock color night 800×600, stock monochrome
+1200×1600, stock color night 1600×1200; ZenOS 4.4.1 monochrome portrait and
+landscape, color portrait, and color night landscape; SimpleUI 3.1.1
+monochrome portrait and landscape, color portrait, and color night landscape.
+Evidence is in `.lexiread-local/quality-draft/ui-matrix-v1.md`. The native
+probes for all three hosts passed. This is emulator evidence, not physical
+E Ink verification.
 
 For a significant journey or release-critical change, use one independent evaluator when possible. The implementer supplies the candidate, acceptance criteria, steps to reach the surface, fixtures, and capture paths. A read-only evaluator with fresh context or a human reviewer should exercise the candidate and inspect the renders, starting from the criteria rather than the implementer’s verdict. If only the implementer can review, record that and which evidence is still missing. [Anthropic’s generator–evaluator workflow](https://www.anthropic.com/research/harness-design-long-running-apps)
 

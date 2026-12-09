@@ -153,6 +153,17 @@ local function run()
     end, visibleWidget)
     assert(ui.document.file:match("/first%.epub$"), "Open the generated first.epub in a disposable profile")
     local plugin = assert(ui.lexiread, "ReaderUI did not load LexiRead")
+    local Compat = require("lexiread/compat")
+    local host = Compat.detect(ui)
+    logger.info("LEXIREAD NATIVE HOST", host)
+    if host == "simpleui" then
+        local ok_qa, QA = pcall(require, "features/sui_quickactions")
+        assert(ok_qa and QA and type(QA.isRegistered) == "function"
+            and QA.isRegistered("lexiread_open"),
+            "SimpleUI did not register the LexiRead quick action")
+    elseif host == "zenos" then
+        assert(ui.zenos or ui.zen_ui, "ZenOS host marker missing")
+    end
     local overlay = assert(plugin.overlay, "LexiRead did not register the EPUB overlay")
     local store = plugin:database()
     assert(not store:getWord(WORD), "Use a fresh test profile with no existing entry for " .. WORD)

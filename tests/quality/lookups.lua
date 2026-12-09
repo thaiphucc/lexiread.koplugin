@@ -96,8 +96,10 @@ local function run()
         logger.info("LEXIREAD QUALITY SKIP", "anchored context previews are unavailable in this plugin version")
         return
     end
+    local detected_host = require("lexiread/compat").detect(ui)
     logger.info("LEXIREAD QUALITY CONFIG",
         "host=" .. tostring(os.getenv("LEXIREAD_QUALITY_HOST") or "stock"),
+        "detected=" .. tostring(detected_host),
         "color=" .. tostring(Device.screen.isColorEnabled and Device.screen:isColorEnabled() or false),
         "night=" .. tostring(Device.screen.night_mode),
         "width=" .. tostring(Device.screen:getWidth()),

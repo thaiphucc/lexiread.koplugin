@@ -64,6 +64,18 @@ normal reading, dictionary, paging, or gesture behavior.
   or release it on close, and avoid duplicate buttons or leaked wrappers.
 - Keep host integration out of the overlay paint path and away from page-turn
   hot paths. Never change a host setting globally to make LexiRead visible.
+- `lexiread/compat.lua` detects `stock`, `zenos`, and `simpleui`. ZenOS
+  detection covers `ui.zenos`, legacy `ui.zen_ui`, and `PluginLoader`
+  loaded/enabled plugin records. SimpleUI integration uses its documented
+  `features/sui_quickactions` external action (`lexiread_open`), not private
+  window hooks. ZenOS dictionary integration prefers
+  `modules/reader/lookup_plugin_items`; the layout wrapper is a fallback only
+  when that classifier is unavailable. Host patches are owner-tracked and
+  released through `Compat.release(ui)`.
+  `tests/host_integration.lua` covers these contracts without requiring a
+  host to be installed.
+  `tests/native_probe.lua` logs `LEXIREAD NATIVE HOST`; quality logs include
+  `detected=<host>`.
 - Verify repeated open/close, Back, page turns, dictionary lookup, and restart
   behavior. The shared LexiRead database and settings must work identically
   across hosts.
