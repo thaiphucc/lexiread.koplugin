@@ -8,6 +8,7 @@ local N_ = _.ngettext
 
 local Library = require("lexiread/library")
 local ListChrome = require("lexiread/listchrome")
+local LookupList = require("lexiread/lookuplist")
 local Words = require("lexiread/words")
 local BookStats = {}
 local DETAIL_PAGE_SIZE = 6
@@ -45,22 +46,6 @@ local function wordItem(plugin, row, refresh, close)
     }
 end
 
-local function lookupItem(plugin, event, close)
-    local excerpt = Words.clean(event.excerpt)
-    return {
-        text = excerpt ~= "" and T(_("%1 · %2"), event.label, excerpt) or event.label,
-        -- @translators Date and time of a lookup, in the compact list row.
-        mandatory = os.date(_("%Y-%m-%d %H:%M"), event.looked_up_at),
-        mandatory_dim = true,
-        callback = function()
-            plugin:run(function() Library.showLookupEvent(plugin, event, close) end, true)
-        end,
-        hold_callback = function()
-            plugin:run(function() Library.showLookupContext(plugin, event) end, true)
-        end,
-    }
-end
-
 local function addWords(items, heading, rows, plugin, refresh, close)
     if #rows == 0 then return end
     addHeading(items, heading)
@@ -84,50 +69,60 @@ function BookStats.show(plugin)
     local function close()
         UIManager:close(menu)
     end
-    local function showDetail(is_lookups, offset)
+    local function showLookups(total)
+        local details = LookupList:new{
+            title = _("Lookups"), subtitle = title ~= "" and title or nil, total = total,
+            fetch = function(offset, limit)
+                return plugin:database():bookLookups(document.file, title, limit, offset)
+            end,
+            headline = function(event) return event.label end,
+            activate = function(event, list)
+                plugin:run(function()
+                    Library.showLookupEvent(plugin, event, function()
+                        list:onClose()
+                        close()
+                    end)
+                end, true)
+            end,
+            preview = function(event)
+                plugin:run(function() Library.showLookupContext(plugin, event) end, true)
+            end,
+        }
+        UIManager:show(details)
+    end
+    local function showWords(offset)
         local db = plugin:database()
-        local fetch = is_lookups and db.bookLookups or db.bookWords
-        local rows = fetch(db, document.file, title, DETAIL_PAGE_SIZE + 1, offset)
+        local rows = db:bookWords(document.file, title, DETAIL_PAGE_SIZE + 1, offset)
         local items = {}
         local function pageItem(label, next_offset)
             return {
                 text = label,
                 callback = function()
-                    plugin:run(function() showDetail(is_lookups, next_offset) end, true)
+                    plugin:run(function() showWords(next_offset) end, true)
                 end,
             }
         end
         if offset > 0 then
-            items[#items + 1] = pageItem(is_lookups and _("Newer lookups") or _("Previous words"),
-                offset - DETAIL_PAGE_SIZE)
+            items[#items + 1] = pageItem(_("Previous words"), offset - DETAIL_PAGE_SIZE)
         end
         for index = 1, math.min(#rows, DETAIL_PAGE_SIZE) do
             local row = rows[index]
-            items[#items + 1] = is_lookups and lookupItem(plugin, row, close) or wordItem(plugin, row, nil, close)
+            items[#items + 1] = wordItem(plugin, row, nil, close)
         end
         if #rows > DETAIL_PAGE_SIZE then
-            items[#items + 1] = pageItem(is_lookups and _("Earlier lookups") or _("More words"),
-                offset + DETAIL_PAGE_SIZE)
+            items[#items + 1] = pageItem(_("More words"), offset + DETAIL_PAGE_SIZE)
         end
         if #rows == 0 then
             items[#items + 1] = {
-                text = is_lookups and _("No lookups recorded.") or _("No words looked up in this book."),
+                text = _("No words looked up in this book."),
                 dim = true, select_enabled = false,
             }
         end
         if not in_detail then overview_page = menu.page end
         in_detail = true
-        menu.title = is_lookups and _("Lookups") or _("Unique words")
+        menu.title = _("Unique words")
         menu.items_per_page = DETAIL_PAGE_SIZE + 2
-        menu.single_line = not is_lookups
-        menu.multilines_forced = is_lookups
-        menu.multilines_show_more_text = false
         menu:switchItemTable(menu.title, items)
-    end
-    local function openDetail(is_lookups)
-        return function()
-            plugin:run(function() showDetail(is_lookups, 0) end, true)
-        end
     end
     local function refresh()
         local summary = plugin:database():bookSummary(document.file, title)
@@ -139,8 +134,12 @@ function BookStats.show(plugin)
             }
         else
             addHeading(items, _("Overview"))
-            addCount(items, _("Lookups"), summary.lookups, openDetail(true))
-            addCount(items, _("Unique words"), summary.unique_words, openDetail(false))
+            addCount(items, _("Lookups"), summary.lookups, function()
+                plugin:run(function() showLookups(summary.lookups) end, true)
+            end)
+            addCount(items, _("Unique words"), summary.unique_words, function()
+                plugin:run(function() showWords(0) end, true)
+            end)
             addCount(items, _("Looked up again while known"), summary.known_relookups)
             if summary.title_matched_history > 0 then
                 addCount(items, _("Imported lookups matched to this book"), summary.title_matched_history)

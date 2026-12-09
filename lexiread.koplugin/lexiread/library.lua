@@ -12,12 +12,12 @@ local N_ = _.ngettext
 local Jump = require("lexiread/jump")
 local ListChrome = require("lexiread/listchrome")
 local ListHeader = require("lexiread/listheader")
+local LookupList = require("lexiread/lookuplist")
 local Navigation = require("lexiread/navigation")
 local RichText = require("lexiread/richtext")
 local Words = require("lexiread/words")
 
 local Library = {}
-local TIMELINE_SIZE = 12
 local MENU_ROWS = 15
 local PAGE_SIZE = MENU_ROWS - 2 -- reserve a row for each data page control
 
@@ -183,90 +183,27 @@ function Library.showLookupContext(plugin, event)
     showLookupContext(plugin, event, _("Back"), false)
 end
 
-function Library.showTimeline(plugin, word, offset, close_parent)
-    local db = plugin:database()
-    local entries = db:timeline(word.key, TIMELINE_SIZE, offset)
-    local menu
-    local function backToWord()
-        -- The profile or list remains underneath the timeline.
-        if menu then UIManager:close(menu) end
-    end
-    local function returnToReading()
-        UIManager:close(menu)
-        if close_parent then close_parent() end
-    end
-    menu = Menu:new{
-        title = T(_("Lookups for %1"), word.label), width = Screen:getWidth(), height = Screen:getHeight(),
-        is_popout = false, is_borderless = true, single_line = true, is_enable_shortcut = false,
-        items_per_page = TIMELINE_SIZE,
-        title_bar_left_icon = "chevron.left",
-        onLeftButtonTap = backToWord,
-        onMenuHold = holdItem,
-        with_bottom_line = true,
+function Library.showTimeline(plugin, word, _offset, close_parent)
+    local timeline = LookupList:new{
+        title = T(_("Lookups for %1"), word.label),
+        total = word.lookup_count,
+        fetch = function(offset, limit)
+            return plugin:database():timeline(word.key, limit, offset)
+        end,
+        headline = bookTitle,
+        activate = function(event, list)
+            plugin:run(function()
+                Library.showLookupEvent(plugin, event, function()
+                    list:onClose()
+                    if close_parent then close_parent() end
+                end)
+            end, true)
+        end,
+        preview = function(event)
+            plugin:run(function() Library.showLookupContext(plugin, event) end, true)
+        end,
     }
-    local items = {}
-    if #entries == 0 then
-        items[#items + 1] = { text = _("No lookups recorded."), dim = true, select_enabled = false }
-    end
-    local day, book, chapter
-    for event_index, event in ipairs(entries) do
-        local event_day = os.date("%Y-%m-%d", event.looked_up_at)
-        if event_day ~= day then
-            day, book, chapter = event_day, nil, nil
-            items[#items + 1] = {
-                text = os.date("%a %d %b", event.looked_up_at), bold = true,
-                text_bgcolor = require("ffi/blitbuffer").COLOR_LIGHT_GRAY, select_enabled = false,
-            }
-        end
-        local title = bookTitle(event)
-        if title ~= book then
-            book, chapter = title, nil
-            items[#items + 1] = { text = title, bold = true, select_enabled = false }
-        end
-        local event_chapter = event.chapter or ""
-        if event_chapter ~= chapter then
-            chapter = event_chapter
-            if chapter ~= "" then
-                items[#items + 1] = { text = chapter, select_enabled = false }
-            end
-        end
-        local excerpt = shorten(event.excerpt, 42)
-        items[#items + 1] = {
-            -- Native single-line rows clip by pixels. Keep this limit under
-            -- the row width so the word-boundary ellipsis survives rendering.
-            text = excerpt ~= "" and excerpt or _("No reading context saved"),
-            mandatory = os.date("%H:%M", event.looked_up_at),
-            callback = function()
-                plugin:run(function()
-                    Library.showLookupEvent(plugin, event, returnToReading)
-                end, true)
-            end,
-            hold_callback = function()
-                plugin:run(function() Library.showLookupContext(plugin, event) end, true)
-            end,
-        }
-    end
-    if offset > 0 then
-        items[#items + 1] = {
-            text = _("Newer lookups"),
-            callback = function()
-                UIManager:close(menu)
-                Library.showTimeline(plugin, word, offset - TIMELINE_SIZE, close_parent)
-            end,
-        }
-    end
-    if offset + #entries < word.lookup_count then
-        items[#items + 1] = {
-            text = _("Earlier lookups"),
-            callback = function()
-                UIManager:close(menu)
-                Library.showTimeline(plugin, word, offset + TIMELINE_SIZE, close_parent)
-            end,
-        }
-    end
-    menu:switchItemTable(T(_("Lookups for %1"), word.label), items)
-    ListChrome.hideSinglePagePager(menu)
-    UIManager:show(menu)
+    UIManager:show(timeline)
 end
 
 function Library.showProfile(plugin, key, on_change, options)
