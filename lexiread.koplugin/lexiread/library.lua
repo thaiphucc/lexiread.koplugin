@@ -11,6 +11,7 @@ local N_ = _.ngettext
 
 local Help = require("lexiread/help")
 local Jump = require("lexiread/jump")
+local Context = require("lexiread/context")
 local ListChrome = require("lexiread/listchrome")
 local ListHeader = require("lexiread/listheader")
 local LookupList = require("lexiread/lookuplist")
@@ -125,15 +126,14 @@ local function showLookupContext(plugin, event, cancel_label, show_actions, clos
         sections[#sections + 1] = RichText.meta(event.chapter)
     end
     if event.looked_up_at then
-        sections[#sections + 1] = RichText.meta(T(_("%1, %2"),
-            os.date("%x", event.looked_up_at), os.date("%H:%M", event.looked_up_at)))
+        sections[#sections + 1] = RichText.meta(Context.dateTime(event.looked_up_at))
     end
     if event.source == "history" then
         sections[#sections + 1] = RichText.meta(_("Imported history"))
     end
     sections[#sections + 1] = RichText.heading(_("Reading context"))
     if event.excerpt and event.excerpt ~= "" then
-        sections[#sections + 1] = RichText.context(event.excerpt)
+        sections[#sections + 1] = RichText.context(Context.markFragment(event.excerpt))
     else
         sections[#sections + 1] = "<p>" .. RichText.paragraph(_("No reading context saved")) .. "</p>"
     end
@@ -269,7 +269,8 @@ function Library.showProfile(plugin, key, on_change, options)
     }
     local hint_source = plugin:hintDictionary()
     local definition = db:bestDefinition(key, hint_source)
-    local excerpt = shorten(db:latestExcerpt(key) or "", 180)
+    local saved_excerpt, excerpt_time = db:latestExcerpt(key)
+    local excerpt = Context.markFragment(Context.sentence(saved_excerpt, word.label))
     local threshold = db:getSetting("lookup_threshold") or 3
     local remaining = math.max(0, threshold - word.lookup_count)
     local books = db:bookCount(key)
@@ -307,6 +308,9 @@ function Library.showProfile(plugin, key, on_change, options)
     end
     if excerpt ~= "" then
         sections[#sections + 1] = RichText.heading(_("Reading context"))
+        if excerpt_time then
+            sections[#sections + 1] = RichText.meta(Context.dateTime(excerpt_time))
+        end
         sections[#sections + 1] = RichText.context(excerpt)
     end
     dialog = TextViewer:new{

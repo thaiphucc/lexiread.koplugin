@@ -11,14 +11,19 @@ local function tryContext(method, ...)
     logger.warn("LexiRead context:", result)
 end
 
-local function sentenceAround(text, word, title, chapter)
+local function sentenceAround(text, word, title, chapter, position)
     text = Words.clean(text)
     for _, prefix in ipairs({ title, chapter }) do
         if prefix ~= "" and text:sub(1, #prefix) == prefix then
-            text = Words.clean(text:sub(#prefix + 1))
+            local remaining = Words.clean(text:sub(#prefix + 1))
+            if position then
+                position = position - (#text - #remaining)
+                if position < 1 then position = nil end
+            end
+            text = remaining
         end
     end
-    return Context.sentence(text, word)
+    return Context.sentence(text, word, position)
 end
 
 local function sentenceFromTextNode(document, position, word)
@@ -56,17 +61,24 @@ local function fromBook(ui, now, cleaned, selection, highlight)
         local sentence = tryContext(document.extendXPointersToSentenceSegment, document, selection.pos0, selection.pos1)
         if sentence then excerpt = sentenceAround(sentence.text, selection.text or cleaned, title, chapter) end
     end
-    if excerpt == "" then
+    if not Context.isComplete(excerpt) then
         local before, after
         if highlight and highlight.getSelectedWordContext then
-            before, after = tryContext(highlight.getSelectedWordContext, highlight, 12)
+            before, after = tryContext(highlight.getSelectedWordContext, highlight, 48)
         elseif document.getSelectedWordContext and selection.pos0 and selection.pos1 then
             before, after = tryContext(document.getSelectedWordContext, document,
-                selection.text, 12, selection.pos0, selection.pos1, false)
+                selection.text, 48, selection.pos0, selection.pos1, false)
         end
         if before or after then
-            excerpt = sentenceAround(table.concat({ before or "", selection.text or cleaned, after or "" }, " "),
-                selection.text or cleaned, title, chapter)
+            local word = Words.clean(selection.text or cleaned)
+            local prefix = Words.clean(before)
+            if prefix ~= "" then prefix = prefix .. " " end
+            local expanded = sentenceAround(prefix .. word .. " " .. Words.clean(after),
+                word, title, chapter, #prefix + 1)
+            if Context.hasWord(expanded, word)
+                and (excerpt == "" or Context.isComplete(expanded) or #expanded > #excerpt) then
+                excerpt = expanded
+            end
         end
     end
 

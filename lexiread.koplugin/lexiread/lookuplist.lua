@@ -27,10 +27,10 @@ local LookupRow = InputContainer:extend{}
 function LookupRow:init()
     local padding = Screen:scaleBySize(14)
     local width = self.width - 2 * padding
-    local text = Context.sentence(self.event.excerpt, self.event.label or self.word)
+    local word = self.event.label or self.word
+    local text = Context.markFragment(Context.sentence(self.event.excerpt, word))
     local stamp = self.event.looked_up_at
-    -- @translators Short date and time on a lookup list row.
-    local date = os.date(_("%d %b %Y, %H:%M"), stamp)
+    local date = Context.dateTime(stamp)
     local time = TextWidget:new{
         text = date, face = Font:getFace("smallinfofont", 15),
         fgcolor = Blitbuffer.Color8(0x60),
@@ -52,7 +52,7 @@ function LookupRow:init()
         local fits = widget:getSize().h <= Screen:scaleBySize(52) and not widget.has_split_inside_word
         widget:free()
         return fits
-    end) or _("No reading context saved")
+    end, word) or _("No reading context saved")
     local preview = makePreview(visible_text)
     local top = HorizontalGroup:new{
         align = "center",
