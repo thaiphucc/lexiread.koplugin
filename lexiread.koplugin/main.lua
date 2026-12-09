@@ -1180,11 +1180,12 @@ function LexiRead:reviewSettingsMenu()
         end
         return rows
     end
-    local function toggle(key)
+    local function toggle(key, default)
+        default = default or 1
         return {
             keep_open = true,
-            checked_func = function() return self:setting(key, 1) == 1 end,
-            callback = function() self:changeSetting(key, 1 - self:setting(key, 1)) end,
+            checked_func = function() return self:setting(key, default) == 1 end,
+            callback = function() self:changeSetting(key, 1 - self:setting(key, default)) end,
         }
     end
     local function dictionaryMenu()
@@ -1237,7 +1238,7 @@ function LexiRead:reviewSettingsMenu()
                         elseif entry.id == "review_show_dictionary" then
                             item = toggle("review_show_dictionary")
                         elseif entry.id == "review_show_hint" then
-                            item = toggle("review_show_hint")
+                            item = toggle("review_show_hint", 0)
                         elseif entry.id == "review_show_intervals" then
                             item = toggle("review_show_intervals")
                         else

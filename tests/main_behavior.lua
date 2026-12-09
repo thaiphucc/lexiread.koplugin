@@ -288,6 +288,18 @@ assert(plugin:reviewSettings().new_per_day == 0, "Off resolves to zero")
 new_limit.sub_item_table[11].callback()
 assert(plugin:reviewSettings().new_per_day == -1, "No limit resolves to -1")
 new_limit.sub_item_table[7].callback()
+local answer = assert(review_menu[2])
+local hint_toggle
+for _, item in ipairs(answer.sub_item_table) do
+    if item.help_title == "Hint above answer" then hint_toggle = item end
+end
+assert(hint_toggle, "Hint above answer toggle missing")
+assert(hint_toggle.checked_func() == false, "Hint above answer must default to off")
+hint_toggle.callback()
+assert(hint_toggle.checked_func() == true, "One tap must enable the hint")
+assert(plugin:reviewSettings().show_hint == 1)
+hint_toggle.callback()
+assert(hint_toggle.checked_func() == false, "A second tap must disable it")
 local intervals = assert(review_menu[3])
 local retention_item = intervals.sub_item_table[1]
 retention_item.sub_item_table[1].callback()
