@@ -291,10 +291,10 @@ function Store:bestDefinition(key, preferred)
 end
 
 function Store:latestExcerpt(key)
-    local row = self:query([[SELECT excerpt FROM lookup_events
+    local row = self:query([[SELECT excerpt, looked_up_at FROM lookup_events
         WHERE word_key = ? AND excerpt <> ''
         ORDER BY looked_up_at DESC, id DESC LIMIT 1;]], key)[1]
-    return row and row.excerpt
+    if row then return row.excerpt, row.looked_up_at end
 end
 
 function Store:saveDefinition(key, dictionary, definition, hint, entry)

@@ -5,7 +5,7 @@ close to the page, remembers where you met each word, and schedules offline
 reviews when you want them. Your vocabulary and reading history stay on your
 device.
 
-Release **v0.7.1** for KOReader 2026.07.1.
+Release **v0.7.2** for KOReader 2026.07.1.
 
 <p align="center">
   <img src="docs/showcase/word-wise.png" alt="Word Wise hint for melancholy in Alice's Adventures in Wonderland" width="420">
