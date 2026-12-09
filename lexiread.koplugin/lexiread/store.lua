@@ -358,7 +358,7 @@ function Store:dueCount(now, day_start, max_new)
     return row.total
 end
 
-function Store:dueCards(now, day_start, max_new, limit)
+function Store:dueCards(now, day_start, max_new, limit, offset)
     return self:query([[
         WITH ready AS (
             SELECT cards.word_key, cards.due_at, cards.reviews
@@ -369,7 +369,7 @@ function Store:dueCards(now, day_start, max_new, limit)
             LIMIT MAX(0, ? - (SELECT COUNT(*) FROM reviews WHERE review_number = 1 AND reviewed_at >= ?))
         ), queue AS (
             SELECT * FROM (SELECT * FROM ready WHERE reviews > 0 UNION ALL SELECT * FROM new_cards)
-            ORDER BY reviews = 0, due_at, word_key LIMIT ?
+            ORDER BY reviews = 0, due_at, word_key LIMIT ? OFFSET ?
         )
         SELECT words.key, words.label, definitions.definition, cards.dictionary,
             COALESCE((SELECT excerpt FROM lookup_events AS event
@@ -378,7 +378,7 @@ function Store:dueCards(now, day_start, max_new, limit)
             cards.due_at, cards.stability, cards.difficulty, cards.last_review, cards.reviews
         FROM queue JOIN cards ON cards.word_key = queue.word_key JOIN words ON words.key = queue.word_key
         JOIN definitions ON definitions.word_key = queue.word_key AND definitions.dictionary = cards.dictionary
-        ORDER BY cards.reviews = 0, cards.due_at, cards.word_key;]], now, max_new, day_start, limit)
+        ORDER BY cards.reviews = 0, cards.due_at, cards.word_key;]], now, max_new, day_start, limit, offset or 0)
 end
 
 function Store:reviewCard(key)

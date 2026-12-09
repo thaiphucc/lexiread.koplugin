@@ -15,6 +15,7 @@ local Release = require("lexiread/update/release")
 local Net = require("lexiread/update/net")
 local Package = require("lexiread/update/package")
 local Install = require("lexiread/update/install")
+local RichText = require("lexiread/richtext")
 
 local UI = {}
 local API_URL = "https://api.github.com/repos/thaiphucc/lexiread.koplugin/releases/latest"
@@ -26,11 +27,11 @@ local function user_agent(plugin)
 end
 
 local function notify(plugin, text, timeout)
-    if text and text ~= "" and plugin.notify then plugin:notify(text, timeout or 4) end
+    if text and text ~= "" and plugin.notify then plugin:notify(text, timeout) end
 end
 
 local function progress(text)
-    local widget = InfoMessage:new{ text = text, timeout = 0 }
+    local widget = InfoMessage:new{ text = text }
     UIManager:show(widget)
     return widget
 end
@@ -65,34 +66,14 @@ function UI._setAsyncRunnerForTests(runner)
     async_runner = runner
 end
 
-local function network()
-    return require("ui/network/manager")
-end
-
-local function online(plugin, callback, quiet, on_deferred)
-    local manager = network()
-    if manager.isOnline and manager:isOnline() then
-        callback()
-        return false
-    elseif manager.isConnected and manager:isConnected() then
-        if on_deferred then on_deferred() end
-        if not quiet then notify(plugin, _("Wi-Fi is connected, but the internet is not reachable.")) end
-        return false
-    end
-    -- runWhenOnline may never call back if the user cancels Wi-Fi setup.
-    -- Tell the caller that it now owns no pending work so guards can reset.
-    manager:runWhenOnline(function()
-        if on_deferred then on_deferred("run") end
-        callback()
-    end)
-    if on_deferred then on_deferred("deferred") end
-    return true
-end
-
 local function release_text(release)
     local notes = release.notes ~= "" and release.notes or _("No release notes were provided.")
-    return T(_("Installed version: %1\nAvailable version: %2\nReleased: %3\nDownload size: %4\n\n%5"),
-        release.installed, release.tag, release.published_at, Release.size_label(release.size), notes)
+    local metadata = T(_("Installed version: %1\nAvailable version: %2\nReleased: %3\nDownload size: %4"),
+        release.installed, release.tag, release.published_at, Release.size_label(release.size))
+    return RichText.document(
+        '<p style="' .. RichText.META_STYLE .. '">' .. RichText.paragraph(metadata) .. "</p>"
+        .. RichText.heading(_("What's new"))
+        .. "<p>" .. RichText.paragraph(notes) .. "</p>")
 end
 
 local function show_release(plugin, release)
@@ -100,6 +81,7 @@ local function show_release(plugin, release)
     viewer = TextViewer:new{
         title = _("LexiRead update"),
         text = release_text(release),
+        text_format = "html",
         buttons_table = {
             {
                 { text = _("Download and install"), callback = function()
@@ -130,7 +112,7 @@ local function check_result(plugin, code, headers, body, quiet)
         if not quiet then
             notify(plugin, Net.rate_limited(code, headers, body)
                 and _("GitHub's update check limit was reached. Try again later.")
-                or _("GitHub refused the update check."), 5)
+                or _("GitHub refused the update check."))
         end
         return
     elseif code ~= 200 then
@@ -166,43 +148,33 @@ function UI.check(plugin, quiet)
         return
     end
     if not plugin.version or not Version.valid(plugin.version) then
-        notify(plugin, _("The installed LexiRead version is unknown."))
+        if not quiet then notify(plugin, _("The installed LexiRead version is unknown.")) end
         return
     end
-    local started = false
-    local function finish() busy = false end
-    online(plugin, function()
-        if started then return end
-        started = true
-        busy = true
-        local widget = progress(_("Checking for updates..."))
-        local store = plugin:database()
-        async_network(widget, function()
-            return Net.request(API_URL, {
-                etag = store:getSetting("update_etag"),
-                user_agent = user_agent(plugin),
-            })
-        end, function(completed, code, headers, body)
-            close_progress(widget)
-            finish()
-            if not completed then return end
-            if not code then
-                if not quiet then
-                    local detail = tostring(body or "")
-                    if detail == "" or detail:find("connection", 1, true) or detail:find("resolve", 1, true)
-                        or detail:find("timeout", 1, true) or detail:find("unreachable", 1, true) then
-                        notify(plugin, _("Could not reach GitHub. Check your connection and try again."))
-                    else
-                        notify(plugin, T(_("Could not check for updates. %1"), detail), 6)
-                    end
-                end
-                return
-            end
+    if not require("ui/network/manager"):isOnline() then
+        if not quiet then notify(plugin, _("Connect KOReader to the internet, then check for updates again.")) end
+        return
+    end
+    local store = plugin:database()
+    local options = { etag = store:getSetting("update_etag"), user_agent = user_agent(plugin) }
+    busy = true
+    local widget
+    if not quiet then widget = progress(_("Checking for updates…")) end
+    async_network(widget, function()
+        return Net.request(API_URL, options)
+    end, function(completed, code, headers, body)
+        close_progress(widget)
+        busy = false
+        if not completed then
+            if not quiet then notify(plugin, _("Update check cancelled.")) end
+        elseif not code then
+            logger.warn("LexiRead update check:", body)
+            if not quiet then notify(plugin, _("Could not reach GitHub. Check your connection and try again.")) end
+        else
             check_result(plugin, code, headers, body, quiet)
-        end)
-    end, quiet, function(state)
-        if state == "deferred" and not started then finish() end
+        end
     end)
+    return true
 end
 
 local function backup_database(plugin, tag, now)
@@ -341,9 +313,11 @@ end
 
 function UI.show_restart(plugin, release)
     local viewer
+    local message = T(_("LexiRead %1 is installed.\n\nRestart KOReader to use the new version. Your vocabulary, history, review schedule and settings are unchanged."), release.tag)
     viewer = TextViewer:new{
         title = _("Update installed"),
-        text = T(_("LexiRead %1 is installed.\n\nRestart KOReader to use the new version. Your vocabulary, history, review schedule and settings are unchanged."), release.tag),
+        text = RichText.document("<p>" .. RichText.paragraph(message) .. "</p>"),
+        text_format = "html",
         buttons_table = {
             {
                 { text = _("Restart now"), callback = function()
@@ -388,31 +362,25 @@ end
 function UI.maybe_auto(plugin)
     local store = plugin:database()
     if store:getSetting("update_auto_check") ~= 1 then return end
-    local last = tonumber(store:getSetting("update_last_check")) or 0
+    local last = math.max(tonumber(store:getSetting("update_last_check")) or 0,
+        tonumber(store:getSetting("update_last_auto_attempt")) or 0)
     if os.time() - last < CHECK_INTERVAL then return end
-    store:setSetting("update_last_check", os.time())
-    UI.check(plugin, true)
-end
-
-function UI.showAbout(plugin)
-    local Hub = require("lexiread/hub")
-    Hub.showItems(plugin, _("About and updates"), UI.aboutMenu(plugin), function()
-        plugin:showLexiReadMenu()
-    end)
+    if UI.check(plugin, true) then store:setSetting("update_last_auto_attempt", os.time()) end
 end
 
 function UI.aboutMenu(plugin)
     return {
+        { text = T(_("Installed version: %1"), plugin.version or _("Unknown")), enabled = false, separator = true },
         { text = _("Check for updates"), callback = function()
             plugin:run(function() UI.check(plugin) end, true)
         end },
         {
-            text = _("Automatically check for updates"),
+            text = _("Check on book open (once a day)"),
+            help_text = _("When online, checks once per day. Shows a notice if an update exists; never downloads or installs without asking."),
             keep_open = true,
             checked_func = function() return plugin:setting("update_auto_check", 0) == 1 end,
             callback = function()
                 plugin:changeSetting("update_auto_check", plugin:setting("update_auto_check", 0) == 1 and 0 or 1)
-                plugin:database():setSetting("update_last_check", 0)
             end,
         },
     }

@@ -61,16 +61,16 @@ Content comes first; settings are grouped under Word Wise and History and data. 
 - Rows carry `N · Learning|Known|Hidden`, so status is visible without opening each word.
 - No words: **No words yet** + “Look up a word while reading. It will appear here.”
 - No match: **No words match this view** + **Clear search and filters**.
-- Data pages align with the native Menu page (10 rows + 5 chrome rows) so the old double pagination is gone.
+- Search, Filter and Sort sit in the toolbar. Data pages show up to 13 words and two paging controls.
 - Search Cancel has `id="close"` so hardware Back closes the dialog.
 
 ### Review
 
-- Title carries progress: `Review · 1 of 7`.
-- Front card shows the word; **Show meaning** reveals the first gloss, source and one reading-context sentence.
+- Review lists due words and distinguishes new words from scheduled reviews.
+- Selecting a word opens its full saved dictionary entry, source and reading context.
 - Grade buttons preview the scheduled interval: `Again · 10m`, `Hard · 2d`, `Good · 6d`, `Easy · 15d`.
-- A 350 ms guard after reveal prevents the reveal button's position from becoming an accidental grade.
-- Empty states are distinct: no dictionary, no cards yet, nothing due today. Session completion is a timed `Review complete — N cards.` message, not “No cards are due.”
+- A 350 ms guard prevents the tap that opens a word from grading it.
+- A grade returns to the list. Its toolbar offers Undo, including when the list reports completion or the daily new-word limit.
 
 ### This book
 

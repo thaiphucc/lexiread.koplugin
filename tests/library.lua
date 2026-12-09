@@ -1,8 +1,9 @@
 local saved = {}
-for name_index, name in ipairs({
+local modules = {
     "ui/widget/menu", "ui/widget/buttondialog", "ui/widget/inputdialog", "ui/widget/textviewer",
-    "ui/uimanager", "device", "lexiread/library",
-}) do
+    "ui/uimanager", "device", "lexiread/library", "lexiread/listheader",
+}
+for _, name in ipairs(modules) do
     saved[name] = package.loaded[name]
     package.loaded[name] = nil
 end
@@ -20,11 +21,16 @@ package.loaded["ui/widget/menu"] = {
 package.loaded["ui/widget/buttondialog"] = { new = function(_, opts) return opts end }
 package.loaded["ui/widget/inputdialog"] = { new = function(_, opts) return opts end }
 package.loaded["ui/widget/textviewer"] = { new = function(_, opts) return opts end }
+package.loaded["lexiread/listheader"] = { new = function(_, opts) return opts end }
 package.loaded["ui/uimanager"] = {
     show = function(_, widget) shown = widget end,
     close = function() end,
 }
-package.loaded["device"] = { screen = { getWidth = function() return 600 end, getHeight = function() return 800 end } }
+package.loaded["device"] = { screen = {
+    getWidth = function() return 600 end,
+    getHeight = function() return 800 end,
+    scaleBySize = function(_, size) return size end,
+} }
 
 local Library = require("lexiread/library")
 
@@ -51,9 +57,9 @@ do
     Library.show(pluginFor(db, nil))
     assert(shown.title == "My words", shown.title)
     assert(shown.items[1].text == "No words yet", shown.items[1].text)
-    assert(shown.items[2].text:find("Look up a word", 1, true), "No-book empty state must be actionable")
-    assert(shown.items[2].text:find("Look up a word", 1, true))
-    assert(shown.is_enable_shortcut == false, "Empty library rows must not advertise keyboard shortcuts")
+    assert(shown.items[2].text:find("Hold a word", 1, true), "No-book empty state must be actionable")
+    assert(shown.opts.is_enable_shortcut == false, "Library must not advertise row shortcuts")
+    assert(type(shown.opts.onLeftButtonTap) == "function", "Hardware Menu key must reach LexiRead Back")
 end
 
 do
@@ -63,9 +69,10 @@ do
     }
     Library.show(pluginFor(db))
     assert(shown.title == "My words")
-    assert(byText(shown.items, "Search"))
-    assert(byText(shown.items, "Filter"))
-    assert(byText(shown.items, "Sort"))
+    local actions = shown.opts.custom_title_bar.actions
+    for _, label in ipairs({ "Search", "Filter", "Sort" }) do
+        assert(byText(actions, label) and not byText(shown.items, label))
+    end
     assert(byText(shown.items, "No words match this view."))
     assert(byText(shown.items, "Clear search and filters"))
 end
@@ -106,12 +113,11 @@ do
     }
     Library.show(pluginFor(db))
     assert(#shown.items <= shown.opts.items_per_page, "First page must fit one native page")
-    assert(offsets[1].limit == 10 and offsets[1].offset == 0)
-    assert(#shown.items == 15, "First page must use the available native rows exactly")
+    assert(offsets[1].limit == 14 and offsets[1].offset == 0)
     local more = byText(shown.items, "More words")
     assert(more, "A full first page must expose More")
     more.callback()
-    assert(offsets[2].limit == 9 and offsets[2].offset == 9)
+    assert(offsets[2].limit == 14 and offsets[2].offset == 13)
     assert(#shown.items == 15, "A middle page must use the available native rows exactly")
     assert(byText(shown.items, "Previous words") and byText(shown.items, "More words"))
     assert(#shown.items <= shown.opts.items_per_page, "A middle page must fit one native page")
@@ -134,12 +140,50 @@ do
 end
 
 do
+    local long = "Another reader understood the conundrum immediately"
+    local shortened = Library.timeline_text({
+        { looked_up_at = os.time(), book_title = "Book", chapter = "", excerpt = long, source = "reading" },
+    })
+    assert(shortened:find("immediately", 1, true), "Short snippets must stay complete")
+    local clipped = Library.timeline_text({
+        { looked_up_at = os.time(), book_title = "Book", chapter = "",
+          excerpt = long .. " without any further pause for thought at all", source = "reading" },
+    })
+    assert(not clipped:find("immediat%.%.%.", 1, true), "Clipping must not split a word")
+end
+
+do
+    local long = "Another reader understood the conundrum immediately without pausing"
+    local db = {
+        timeline = function() return {
+            { looked_up_at = os.time{ year = 2026, month = 12, day = 9, hour = 11, min = 20 },
+              book_title = "Book", chapter = "", excerpt = long, source = "reading" },
+        } end,
+    }
+    Library.showTimeline(pluginFor(db), { key = "conundrum", label = "conundrum", lookup_count = 1 }, 0)
+    local snippet = byText(shown.items, "Another reader understood the conundrum…")
+    assert(snippet, "Timeline snippets must break at a word boundary before native clipping")
+    assert(not byText(shown.items, "Another reader understood the conundrum immediat…"),
+        "A mid-word ellipsis must never be the visible timeline text")
+end
+
+do
+    local db = {
+        timeline = function() return {} end,
+    }
+    Library.showTimeline(pluginFor(db), { key = "conundrum", label = "conundrum", lookup_count = 0 }, 0)
+    assert(shown.opts.title_bar_left_icon == "chevron.left")
+    assert(type(shown.opts.onLeftButtonTap) == "function", "Hardware and titlebar Back must return to the word")
+    assert(not byText(shown.items, "Back to word"), "Timeline Back belongs in the title bar, not in content rows")
+end
+
+do
     local db = {
         wordCount = function() return 4 end,
         list = function() return {} end,
     }
     Library.show(pluginFor(db))
-    local filter = byText(shown.items, "Filter")
+    local filter = byText(shown.opts.custom_title_bar.actions, "Filter")
     assert(filter, "My words must expose a Filter control")
     filter.callback()
     assert(shown.title == "Filter words", shown.title)
@@ -153,8 +197,8 @@ do
             return { key = "conundrum", label = "conundrum", status = "tracked",
                 lookup_count = 4, last_lookup = now, first_lookup = now }
         end,
-        bestDefinition = function() return "A difficult problem.\nA riddle.", "en-en" end,
-        latestExcerpt = function() return "The committee faced a conundrum and asked for help." end,
+        bestDefinition = function() return "A difficult problem & a riddle.", "en-en" end,
+        latestExcerpt = function() return "The committee faced a <conundrum> and asked for help." end,
         bookCount = function() return 2 end,
         getSetting = function(_, key) return key == "lookup_threshold" and 3 or nil end,
         setStatus = function() end,
@@ -163,6 +207,7 @@ do
         document = {},
         database = function() return db end,
         hintDictionary = function() return "en-en" end,
+        hintFor = function() return nil end,
         run = function(_, action) return action() end,
         notify = function() end,
         updateMark = function() end,
@@ -170,21 +215,17 @@ do
         showLexiReadMenu = function() shown.back_to_lexiread = true end,
     }
     Library.showProfile(plugin, "conundrum")
-    assert(shown.title:find("Status: Learning", 1, true), shown.title)
-    assert(shown.title:find("Definition: A difficult problem.", 1, true), shown.title)
-    assert(shown.title:find("Reading context", 1, true), shown.title)
-    local definition_at = shown.title:find("Definition:", 1, true)
-    local context_at = shown.title:find("Reading context", 1, true)
-    local source_at = shown.title:find("Definition from en-en", 1, true)
-    assert(definition_at and context_at and source_at and definition_at < context_at and context_at < source_at,
-        "The profile must read definition, context, then source")
-    assert(#shown.buttons == 5, "The destructive and navigation actions must have their own rows")
-    assert(shown.buttons[1][1].text == "Lookup history")
-    assert(shown.buttons[2][1].text == "Mark as known")
-    assert(shown.buttons[3][1].text == "Hide this word")
-    assert(shown.buttons[4][1].text == "Back to LexiRead")
-    assert(shown.buttons[5][1].text == "Close")
-    shown.buttons[4][1].callback()
+    assert(shown.title == "conundrum")
+    assert(shown.text_format == "html" and shown.text:find("<strong>Learning</strong>", 1, true))
+    assert(shown.text:find("A difficult problem &amp; a riddle.", 1, true), shown.text)
+    assert(shown.text:find("<blockquote", 1, true) and shown.text:find("&lt;conundrum&gt;", 1, true), shown.text)
+    assert(shown.text:find("Reading context", 1, true), shown.text)
+    assert(shown.text:find("No short hint in the selected Word Wise dictionary.", 1, true), shown.text)
+    local buttons = shown.buttons_table
+    assert(buttons[1][1].text == "Lookup history")
+    assert(buttons[2][1].text == "Mark as known" and buttons[2][2].text == "Hide this word")
+    assert(buttons[3][1].text == "Back to LexiRead")
+    buttons[3][1].callback()
     assert(shown.back_to_lexiread, "The profile must return to LexiRead")
 end
 
@@ -211,7 +252,7 @@ do
         createCards = function() end,
     }
     Library.showProfile(plugin, "conundrum")
-    assert(shown.title:find("2 more lookups until the definition.", 1, true), shown.title)
+    assert(shown.text:find("2 more lookups to reach your hint threshold.", 1, true), shown.text)
 end
 
 do
@@ -237,8 +278,8 @@ do
         createCards = function() end,
     }
     Library.showProfile(plugin, "conundrum")
-    assert(shown.title:find("Definition: The saved full definition.", 1, true), shown.title)
-    assert(not shown.title:find("No definition saved yet", 1, true), shown.title)
+    assert(shown.text:find("The saved full definition.", 1, true), shown.text)
+    assert(not shown.text:find("No definition saved yet", 1, true), shown.text)
 end
 
 do
@@ -264,11 +305,11 @@ do
     }
     Library.showProfile(plugin, "conundrum")
     assert(shown.title:find("conundrum", 1, true), "The profile must work without an open book")
-    assert(shown.title:find("Definition: A saved definition", 1, true), shown.title)
-    assert(shown.title:find("Reading context", 1, true), shown.title)
-    assert(shown.title:find("Saved definition from old-dictionary", 1, true), shown.title)
-    assert(shown.title:find("Choose a definition dictionary", 1, true), shown.title)
+    assert(shown.text:find("A saved definition from an old dictionary.", 1, true), shown.text)
+    assert(shown.text:find("Reading context", 1, true), shown.text)
+    assert(not shown.text:find("old-dictionary", 1, true), shown.text)
+    assert(shown.text:find("Choose a definition dictionary", 1, true), shown.text)
 end
 
-for name, module in pairs(saved) do package.loaded[name] = module end
+for _, name in ipairs(modules) do package.loaded[name] = saved[name] end
 print("Library tests passed")

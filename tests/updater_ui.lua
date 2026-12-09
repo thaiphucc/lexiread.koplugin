@@ -45,6 +45,14 @@ local current_plugin = {
 UI.check(current_plugin)
 assert(#current_notices == 1 and current_notices[1]:find("up to date", 1, true), current_notices[1])
 
+UI._setAsyncRunnerForTests(function(widget, _, done)
+    assert(widget.timeout == nil, "Keep progress visible until the check finishes")
+    done(false)
+end)
+UI.check(current_plugin)
+assert(#current_notices == 2 and current_notices[2]:find("cancelled", 1, true))
+UI._setAsyncRunnerForTests(function(_, task, done) done(true, task()) end)
+
 local update_body = json.encode({
     tag_name = "v0.5.0", draft = false, prerelease = false,
     published_at = "2026-12-09T00:00:00Z", body = "New things",
@@ -60,13 +68,14 @@ local update_notices = {}
 current_plugin.notify = function(_, text) update_notices[#update_notices + 1] = text end
 UI.check(current_plugin)
 assert(shown and shown.title == "LexiRead update", shown and shown.title)
+assert(shown.text_format == "html", "Update details must use the rich text layout")
 assert(shown.text:find("Installed version: 0.4.0", 1, true), shown.text)
 assert(shown.text:find("Available version: v0.5.0", 1, true), shown.text)
 assert(shown.text:find("New things", 1, true), shown.text)
 Net.request = original_request
 package.loaded["ui/network/manager"] = original_network
 
--- Wi-Fi cancellation must not leave the updater permanently busy.
+-- An offline press must give feedback and leave the updater available.
 package.loaded["ui/network/manager"] = {
     isOnline = function() return false end,
     isConnected = function() return false end,
@@ -79,13 +88,14 @@ local cancelled_plugin = {
     notify = function(_, text) cancelled_notices[#cancelled_notices + 1] = text end,
 }
 UI.check(cancelled_plugin)
+assert(#cancelled_notices == 1 and cancelled_notices[1]:find("Connect KOReader", 1, true))
 package.loaded["ui/network/manager"] = network
 Net.request = function() return 200, {}, release_body end
 current_notices = {}
 current_plugin.notify = function(_, text) current_notices[#current_notices + 1] = text end
 UI.check(current_plugin)
 assert(#current_notices == 1 and current_notices[1]:find("up to date", 1, true),
-    "Cancelled Wi-Fi must release the update-check guard")
+    "An offline check must release the update-check guard")
 Net.request = original_request
 package.loaded["ui/network/manager"] = original_network
 
@@ -101,12 +111,31 @@ local plugin = {
     run = function(_, action) return action() end,
 }
 local menu = UI.aboutMenu(plugin)
-assert(#menu == 2)
-assert(menu[1].text == "Check for updates" and menu[1].callback)
-assert(menu[2].text == "Automatically check for updates")
-assert(menu[2].checked_func() == false)
-menu[2].callback()
-assert(settings.update_auto_check == 1 and settings.update_last_check == 0)
+assert(#menu == 3 and menu[1].enabled == false)
+assert(menu[2].text == "Check for updates" and menu[2].callback)
+assert(menu[3].text == "Check on book open (once a day)" and menu[3].help_text)
+assert(menu[3].checked_func() == false)
+menu[3].callback()
+assert(settings.update_auto_check == 1 and menu[3].checked_func())
+
+local attempt_count = 0
+Net.request = function() attempt_count = attempt_count + 1; return nil, nil, "offline" end
+UI._setAsyncRunnerForTests(function(widget, task, done)
+    assert(not widget, "Automatic checks must not show a progress popup")
+    done(true, task())
+end)
+plugin.version = "0.4.0"
+package.loaded["ui/network/manager"] = { isOnline = function() return false end }
+UI.maybe_auto(plugin)
+assert(attempt_count == 0 and settings.update_last_auto_attempt == nil)
+package.loaded["ui/network/manager"] = network
+UI.maybe_auto(plugin)
+UI.maybe_auto(plugin)
+assert(attempt_count == 1 and settings.update_last_auto_attempt > 0,
+    "An automatic attempt must be rate-limited even when the request fails")
+UI._setAsyncRunnerForTests(function(_, task, done) done(true, task()) end)
+Net.request = original_request
+package.loaded["ui/network/manager"] = original_network
 
 local function tempdir()
     local path = os.tmpname()

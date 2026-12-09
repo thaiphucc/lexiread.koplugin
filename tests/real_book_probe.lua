@@ -116,6 +116,12 @@ local function run()
     local popup = popupFor(ui, previous)
     local row = store:getWord(WORD)
     assert(row and row.lookup_count == 1, "Real-book lookup was not counted")
+    assert(popup.word:lower() == WORD, "The popup lost its original lookup word")
+    if WORD == "miles" and DICTIONARY == "en-en" then
+        assert(popup.lookupword == "mile", "Expected StarDict to show the singular entry first")
+    end
+    assert(popup.button_table:getButtonById("lexiread_lookups"), "Word profile button missing for " .. WORD)
+    assert(plugin:getPopupWord(popup).key == WORD, "The popup used the dictionary headword as the profile key")
     popup:onClose()
     ui.highlight:clear()
     UIManager:setDirty(ui.dialog, "ui")
@@ -132,7 +138,21 @@ local function run()
     local tapped = popupFor(ui, previous)
     assert(store:getWord(WORD).lookup_count == count + 1, "Real-book Word Wise tap was not counted")
     screenshot("02-real-book-tapped")
-    tapped:onClose()
+    local profile_button = assert(tapped.button_table:getButtonById("lexiread_lookups"))
+    profile_button:onTapSelectButton()
+    local profile = UIManager:getTopmostVisibleWidget()
+    assert(profile and profile.title:lower() == WORD and profile.text_format == "html",
+        "The dictionary did not open the profile for the selected word")
+    screenshot("03-real-book-profile")
+    profile:onClose()
+    if WORD == "miles" then
+        previous = ui.dictionary.dict_window
+        ui.dictionary:onLookupWord(WORD, true)
+        local known = assert(popupFor(ui, previous).button_table:getButtonById("lexiread_known"))
+        known:onTapSelectButton()
+        assert(store:getWord(WORD).status == "known" and not store:getWord("mile"),
+            "Mark as known must update the original word only")
+    end
     logger.info("LEXIREAD REAL BOOK CHECK", "mark, popup, tap", WORD, DICTIONARY)
     if not hint then logger.warn("LEXIREAD REAL BOOK", "hint dropped for space; mark and tap still verified") end
 end

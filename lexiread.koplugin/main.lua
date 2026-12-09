@@ -100,6 +100,7 @@ function LexiRead:attachDictionary(dictionary)
     self.count_button = {
         id = BUTTON_ID,
         text = _("LexiRead"),
+        font_bold = true,
         conditional = true,
         show_func = function(popup)
             local row = self:getPopupWord(popup)
@@ -107,11 +108,12 @@ function LexiRead:attachDictionary(dictionary)
         end,
         callback = function(popup)
             self:run(function()
-                local key = Words.key(popup.lookupword or popup.word)
+                local row = self:getPopupWord(popup)
+                if not row then return end
                 -- The profile is a separate sheet; do not leave the native
                 -- dictionary visible but inert behind it.
                 popup:onClose()
-                Library.showProfile(self, key)
+                Library.showProfile(self, row.key)
             end, true)
         end,
     }
@@ -119,6 +121,7 @@ function LexiRead:attachDictionary(dictionary)
     dictionary:addToDictButtons{
         id = KNOWN_BUTTON_ID,
         text = _("I already know this word"),
+        font_bold = false,
         conditional = true,
         show_func = function(popup)
             local row = self:getPopupWord(popup)
@@ -126,7 +129,9 @@ function LexiRead:attachDictionary(dictionary)
         end,
         callback = function(popup)
             self:run(function()
-                local key = Words.key(popup.lookupword or popup.word)
+                local row = self:getPopupWord(popup)
+                if not row then return end
+                local key = row.key
                 local resumes = self:setting("reopen_known", 1) ~= 0
                 self:database():setStatus(key, "known")
                 self.popup_key = nil
@@ -142,7 +147,8 @@ end
 
 function LexiRead:getPopupWord(popup)
     if popup.is_wiki then return end
-    local key = Words.key(popup.lookupword or popup.word)
+    -- word is the reader selection; lookupword follows the displayed StarDict entry.
+    local key = Words.key(popup.word or popup.lookupword)
     if key == "" then return end
     if self.popup_key ~= key then
         self.popup_key = key
@@ -525,10 +531,10 @@ function LexiRead:lexireadHubItems()
     local state = self:menuState()
     local model = Navigation.root(state)
     local items = {}
-    local function add(id, text, callback, enabled, disabled_text)
+    local function add(id, text, callback, enabled, separator)
         items[#items + 1] = {
             id = id, text = text, callback = callback,
-            enabled = enabled ~= false, disabled_text = disabled_text,
+            enabled = enabled ~= false, separator = separator,
         }
     end
     for row_index, row in ipairs(model) do
@@ -543,25 +549,74 @@ function LexiRead:lexireadHubItems()
         elseif row.id == "book" then
             add(row.id, Navigation.menu_text(row), function()
                 require("lexiread/bookstats").show(self)
-            end, row.enabled, _("Open a book to see its lookups."))
+            end, row.enabled, true)
         elseif row.id == "wordwise" then
-            add(row.id, Navigation.menu_text(row), function()
-                self:showWordWiseMenu()
-            end)
+            items[#items + 1] = { id = row.id, text = Navigation.menu_text(row),
+                sub_item_table_func = function() return self:wordwiseMenu(row.children) end }
         elseif row.id == "history" then
-            add(row.id, row.text, function()
-                self:showHistoryMenu()
-            end)
+            items[#items + 1] = { id = row.id, text = row.text,
+                sub_item_table_func = function() return self:historyMenu(row.children) end }
         elseif row.id == "about" then
-            add(row.id, row.text, function()
-                require("lexiread/update/ui").showAbout(self)
-            end)
+            items[#items + 1] = { id = row.id, text = row.text,
+                sub_item_table_func = function()
+                    return require("lexiread/update/ui").aboutMenu(self)
+                end }
         end
+    end
+    for _, item in ipairs(items) do
+        local action = item.callback
+        if action then item.callback = function() self:run(action, true) end end
     end
     return items
 end
 
 function LexiRead:showLexiReadMenu()
+    -- Back returns to the same native menu location users open from
+    -- KOReader, not to a separate floating settings dialog.
+    local menu = self.ui and self.ui.menu
+    if not (menu and menu.onShowMenu) then return Hub.show(self) end
+    if not menu.tab_item_table and menu.setUpdateItemTable then menu:setUpdateItemTable() end
+    local target = menu.menu_items and menu.menu_items.lexiread
+    local function findPath(items, prefix)
+        for index, item in ipairs(items or {}) do
+            local path = prefix .. "." .. index
+            if item == target or item.id == "lexiread" then return path end
+            local found = findPath(item.sub_item_table, path)
+            if found then return found end
+        end
+    end
+    local path, tab
+    if target then
+        for tab_index, items in ipairs(menu.tab_item_table or {}) do
+            path = findPath(items, tostring(tab_index))
+            if path then tab = tab_index break end
+        end
+    end
+    if path then
+        menu:onShowMenu()
+        local container = menu.menu_container and menu.menu_container[1]
+        if container then
+            if container.bar and container.bar.switchToTab then container.bar:switchToTab(tab) end
+            if container.switchMenuTab then container:switchMenuTab(tab) end
+            -- openMenu resolves lazy sub_item_table_func entries and lands on
+            -- LexiRead instead of only selecting the top-level Tools tab.
+            if container.openMenu then container:openMenu(path, false) end
+        end
+        return container
+    end
+    -- ZenOS can move LexiRead out of the stock tab tree into its App
+    -- Launcher. Returning the root tab here would strand Back on a menu
+    -- that has none of the LexiRead entries.
+    if menu.menu_container and menu.onCloseReaderMenu then menu:onCloseReaderMenu() end
+    local ok, scanner = pcall(require, "modules/menu/app_launcher/plugin_scan")
+    if ok and scanner and scanner.resolve and scanner.SUBMENU then
+        local resolved, open = pcall(scanner.resolve, "lexiread", scanner.SUBMENU)
+        if resolved and type(open) == "function" then
+            local ok_open, launcher = pcall(open)
+            if ok_open and launcher then return launcher end
+            return UIManager:getTopmostVisibleWidget()
+        end
+    end
     return Hub.show(self)
 end
 
@@ -764,44 +819,16 @@ function LexiRead:historyMenu(rows)
     return menu
 end
 
-function LexiRead:showWordWiseMenu()
-    local state = self:menuState()
-    local model = Navigation.root(state)
-    for row_index, row in ipairs(model) do
-        if row.id == "wordwise" then
-            local Hub = require("lexiread/hub")
-            Hub.showItems(self, row.text, self:wordwiseMenu(row.children), function()
-                self:showLexiReadMenu()
-            end, _("Back to LexiRead"))
-            return
-        end
-    end
-end
-
-function LexiRead:showHistoryMenu()
-    local state = self:menuState()
-    local model = Navigation.root(state)
-    for row_index, row in ipairs(model) do
-        if row.id == "history" then
-            local Hub = require("lexiread/hub")
-            Hub.showItems(self, row.text, self:historyMenu(row.children), function()
-                self:showLexiReadMenu()
-            end)
-            return
-        end
-    end
-end
-
 function LexiRead:addToMainMenu(items)
-    local state = self:menuState()
     items.lexiread = {
         text = _("LexiRead"),
         sorting_hint = "tools",
         text_func = function()
-            return state.due > 0 and T(_("LexiRead (%1 due)"), state.due) or _("LexiRead")
+            local due = self:reviewDueCount()
+            return due > 0 and T(_("LexiRead (%1 due)"), due) or _("LexiRead")
         end,
-        callback = function()
-            self:showLexiReadMenu()
+        sub_item_table_func = function()
+            return self:lexireadHubItems()
         end,
     }
 end

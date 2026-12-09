@@ -1,26 +1,19 @@
+local Blitbuffer = require("ffi/blitbuffer")
 local Menu = require("ui/widget/menu")
 local Screen = require("device").screen
+local T = require("ffi/util").template
 local UIManager = require("ui/uimanager")
 local _ = require("gettext")
+local N_ = _.ngettext
 
 local Library = require("lexiread/library")
+local ListChrome = require("lexiread/listchrome")
 local Words = require("lexiread/words")
 local BookStats = {}
 
-local function backItem(plugin, menu)
-    return {
-        text = _("Back to LexiRead"),
-        callback = function()
-            if menu then UIManager:close(menu) end
-            if plugin.showLexiReadMenu then plugin:showLexiReadMenu() end
-        end,
-    }
-end
-
-local function closeItem(menu)
-    return {
-        text = _("Close"),
-        callback = function() UIManager:close(menu) end,
+local function addHeading(items, label)
+    items[#items + 1] = {
+        text = label, bold = true, text_bgcolor = Blitbuffer.COLOR_LIGHT_GRAY, select_enabled = false,
     }
 end
 
@@ -30,10 +23,11 @@ end
 
 local function addWords(items, heading, rows, plugin, refresh)
     if #rows == 0 then return end
-    items[#items + 1] = { text = heading, bold = true, select_enabled = false }
+    addHeading(items, heading)
     for row_index, row in ipairs(rows) do
         items[#items + 1] = {
-            text = row.label, mandatory = tostring(row.lookups),
+            text = row.label, bold = true,
+            mandatory = T(N_("%1 lookup ›", "%1 lookups ›", row.lookups), row.lookups),
             callback = function()
                 plugin:run(function() Library.showProfile(plugin, row.key, refresh) end, true)
             end,
@@ -60,6 +54,7 @@ function BookStats.show(plugin)
                 text = _("Hold a word while reading to look it up."), dim = true, select_enabled = false,
             }
         else
+            addHeading(items, _("Overview"))
             addCount(items, _("Lookups"), summary.lookups)
             addCount(items, _("Unique words"), summary.unique_words)
             addCount(items, _("Looked up again while known"), summary.known_relookups)
@@ -76,22 +71,30 @@ function BookStats.show(plugin)
             addWords(items, _("Looked up more than once"), summary.repeats, plugin, refresh)
             addWords(items, _("Words looked up again while known"), summary.known_words, plugin, refresh)
             if #summary.chapters > 0 then
-                items[#items + 1] = { text = _("By chapter"), bold = true, select_enabled = false }
-                for row_index, row in ipairs(summary.chapters) do
-                    addCount(items, row.chapter ~= "" and row.chapter or _("No chapter recorded"), row.lookups)
+                addHeading(items, _("By chapter"))
+                local no_chapter = _("No chapter recorded")
+                for _, row in ipairs(summary.chapters) do
+                    addCount(items, row.chapter ~= "" and row.chapter or no_chapter, row.lookups)
                 end
             end
         end
-        items[#items + 1] = backItem(plugin, menu)
-        items[#items + 1] = closeItem(menu)
         menu:switchItemTable(_("This book"), items)
     end
     menu = Menu:new{
         title = _("This book"), subtitle = title ~= "" and title or nil,
         width = Screen:getWidth(), height = Screen:getHeight(),
         is_popout = false, is_borderless = true, is_enable_shortcut = false,
+        title_bar_left_icon = "chevron.left",
+        with_bottom_line = true,
+        line_color = Blitbuffer.COLOR_LIGHT_GRAY,
+        single_line = true,
+        onLeftButtonTap = function(self)
+            UIManager:close(self)
+            if plugin.showLexiReadMenu then plugin:showLexiReadMenu() end
+        end,
     }
     refresh()
+    ListChrome.hideSinglePagePager(menu)
     UIManager:show(menu)
 end
 

@@ -1,3 +1,5 @@
+local Menu = require("ui/widget/menu")
+local Screen = require("device").screen
 local T = require("ffi/util").template
 local TextViewer = require("ui/widget/textviewer")
 local UIManager = require("ui/uimanager")
@@ -6,21 +8,12 @@ local _ = require("gettext")
 local N_ = _.ngettext
 
 local FSRS = require("lexiread/fsrs")
+local ListChrome = require("lexiread/listchrome")
+local ListHeader = require("lexiread/listheader")
+local RichText = require("lexiread/richtext")
 local Schedule = require("lexiread/schedule")
-local Review = {}
-Review.GRADE_GUARD = 0.35
 
-local function backButton(session)
-    return {
-        text = _("Back to LexiRead"),
-        callback = function()
-            local plugin = session.plugin
-            session:close()
-            if plugin.showLexiReadMenu then plugin:showLexiReadMenu() end
-        end,
-    }
-end
-
+local Review = { GRADE_GUARD = 0.35 }
 local Session = {}
 Session.__index = Session
 
@@ -29,8 +22,7 @@ local DAY = 24 * 60 * 60
 local ratings = { _("Again"), _("Hard"), _("Good"), _("Easy") }
 
 local function intervalLabel(card, rating, now)
-    local ok, schedule = pcall(FSRS.schedule, card, rating, now)
-    if not ok or type(schedule.due_at) ~= "number" then return end
+    local schedule = FSRS.schedule(card, rating, now)
     local delay = math.max(0, schedule.due_at - now)
     if delay < DAY then
         return T(_("%1m"), math.max(1, math.floor(delay / 60 + 0.5)))
@@ -39,260 +31,207 @@ local function intervalLabel(card, rating, now)
 end
 
 local function answerFor(card, definition, source)
-    local sections = { definition ~= "" and definition or _("No definition saved.") }
+    local sections = { "<p>" .. RichText.paragraph(
+        definition ~= "" and definition or _("No definition saved.")) .. "</p>" }
     if card.excerpt and card.excerpt ~= "" then
-        sections[#sections + 1] = _("Reading context") .. "\n" .. card.excerpt
+        sections[#sections + 1] = RichText.heading(_("Reading context"))
+        sections[#sections + 1] = RichText.context(card.excerpt)
     end
     if source and source ~= "" then
-        sections[#sections + 1] = T(_("Dictionary: %1"), source)
+        sections[#sections + 1] = RichText.meta(T(_("Dictionary: %1"), source))
     end
-    return table.concat(sections, "\n\n")
+    return RichText.document(table.concat(sections))
 end
 
-function Session:close()
+function Session:closeDetail()
     local viewer = self.viewer
     self.viewer = nil
     if viewer then UIManager:close(viewer) end
 end
 
-function Session:showEmpty()
-    local text
-    local waiting = self.store:newCardsWaiting(os.time())
-    if self.store:cardCount() == 0 then
-        if self.plugin:hintDictionary() or (self.plugin.reviewDictionary and self.plugin:reviewDictionary()) then
-            text = _("No cards yet.\n\nWords enter Review after you look them up several times and a dictionary definition is saved.")
-        else
-            text = _("No cards yet.\n\nChoose an English to English dictionary under Word Wise, then look up a word a few times.")
-        end
-    elseif waiting > 0 then
-        text = T(N_("Daily new-card limit reached.\n\n%1 new card is waiting. Reviews already scheduled will still appear when due.",
-            "Daily new-card limit reached.\n\n%1 new cards are waiting. Reviews already scheduled will still appear when due.", waiting), waiting)
-    else
-        text = _("No cards are due.\n\nCome back when the next card is scheduled.")
-    end
-    self.complete = false
-    self.revealed = false
-    local buttons = {}
-    local viewer
-    local undo = self:undoButton()
-    if undo then buttons[#buttons + 1] = { undo } end
-    buttons[#buttons + 1] = { backButton(self) }
-    buttons[#buttons + 1] = {{ text = _("Close"), callback = function() self:finish() end }}
-    viewer = TextViewer:new{
-        title = _("Review"),
-        text = text,
-        buttons_table = buttons,
-        close_callback = function()
-            if self.viewer == viewer then self:finish() end
-        end,
-    }
-    self:close()
-    self.viewer = viewer
-    UIManager:show(viewer)
+function Session:close()
+    self:closeDetail()
+    local list = self.list
+    self.list = nil
+    if list then UIManager:close(list) end
 end
 
-function Session:nextCard()
-    self.position = self.position + 1
-    if self.position > #self.cards then
-        local now = os.time()
-        self.cards = self.store:dueCards(now, Schedule.startOfDay(now), Schedule.NEW_PER_DAY, PAGE_SIZE)
-        self.position = 1
-    end
-    if self.cards[self.position] then
-        self:showCard(false)
-    elseif self.store:newCardsWaiting(os.time()) > 0 then
-        self:showEmpty()
+function Session:finish()
+    self.plugin.review_session = nil
+    self:close()
+end
+
+function Session:emptyRows(waiting)
+    if waiting > 0 then
+        return _("Daily new-card limit reached"),
+            T(N_("%1 new word is waiting.", "%1 new words are waiting.", waiting), waiting)
+    elseif self.store:cardCount() == 0 then
+        local source = self.plugin.reviewDictionary and self.plugin:reviewDictionary() or self.plugin:hintDictionary()
+        return _("No words to review yet"), source
+            and _("Look up words while reading to add them here.")
+            or _("Choose an English dictionary in Word Wise.")
     elseif self.graded > 0 then
-        self:showComplete()
-    else
-        self:showEmpty()
+        return _("Review complete"), T(N_("%1 word reviewed.", "%1 words reviewed.", self.graded), self.graded)
     end
+    return _("No words are due"), _("Come back when your next review is scheduled.")
 end
 
-function Session:showComplete()
-    self.complete = true
-    local viewer
-    local buttons = {}
-    local undo = self:undoButton()
-    if undo then buttons[#buttons + 1] = { undo } end
-    buttons[#buttons + 1] = { backButton(self) }
-    buttons[#buttons + 1] = {{
-        text = _("Close"),
-        callback = function() self:finish() end,
-    }}
-    viewer = TextViewer:new{
-        title = _("Review complete"),
-        text = T(N_("%1 card reviewed.", "%1 cards reviewed.", self.graded), self.graded),
-        buttons_table = buttons,
-        close_callback = function()
-            if self.viewer == viewer then self:finish() end
-        end,
-    }
+function Session:showList()
     self:close()
-    self.viewer = viewer
-    UIManager:show(viewer)
-end
-
-function Session:undoButton()
-    local last = self.last_grade
-    if not last then return nil end
-    return {
-        text = T(_("Undo last grade · %1"), ratings[last.rating]),
-        callback = function() self:undo() end,
+    local now = os.time()
+    local start = Schedule.startOfDay(now)
+    local total = self.store:dueCount(now, start, Schedule.NEW_PER_DAY)
+    if self.offset >= total then
+        self.offset = math.max(0, math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE)
+    end
+    local cards = self.store:dueCards(now, start, Schedule.NEW_PER_DAY, PAGE_SIZE, self.offset)
+    local items = {}
+    if #cards == 0 then
+        local headline, detail = self:emptyRows(self.store:newCardsWaiting(now))
+        items[1] = { text = headline, bold = true, select_enabled = false }
+        items[2] = { text = detail, dim = true, select_enabled = false }
+    else
+        if self.offset > 0 then
+            items[#items + 1] = { text = _("Previous group"), callback = function()
+                self.offset = self.offset - PAGE_SIZE
+                self:showList()
+            end }
+        end
+        for card_index, card in ipairs(cards) do
+            items[#items + 1] = {
+                text = card.label, bold = true,
+                mandatory = card.reviews == 0 and _("New ›") or _("Due ›"),
+                callback = function()
+                    self.plugin:run(function() self:showCard(card.key) end, true)
+                end,
+            }
+        end
+        if self.offset + #cards < total then
+            items[#items + 1] = { text = _("Next group"), callback = function()
+                self.offset = self.offset + PAGE_SIZE
+                self:showList()
+            end }
+        end
+    end
+    local undo = self.last_grade and {
+        text = T(_("Undo last grade · %1"), ratings[self.last_grade.rating]),
+        callback = function() self.plugin:run(function() self:undo() end, true) end,
     }
+    local width = Screen:getWidth()
+    self.list = Menu:new{
+        title = _("Review"), width = width, height = Screen:getHeight(),
+        is_popout = false, is_borderless = true, is_enable_shortcut = false,
+        item_table = items,
+        onLeftButtonTap = function()
+            self:close()
+            if self.plugin.showLexiReadMenu then self.plugin:showLexiReadMenu() end
+        end,
+        -- Menu:onMenuSelect calls close_callback after leaf rows too. The
+        -- real close event is the only place that ends the session.
+        onCloseWidget = function(list)
+            Menu.onCloseWidget(list)
+            if self.list ~= list then return end
+            self.list = nil
+            self:finish()
+        end,
+        custom_title_bar = ListHeader:new{
+            title_options = {
+                width = width, fullscreen = true, title = _("Review"), with_bottom_line = true,
+                subtitle = total > 0 and T(N_("%1 word due", "%1 words due", total), total) or nil,
+                left_icon = "chevron.left", left_icon_tap_callback = function()
+                    self:close()
+                    if self.plugin.showLexiReadMenu then self.plugin:showLexiReadMenu() end
+                end,
+                close_callback = function()
+                    self:finish()
+                end,
+            },
+            actions = undo and { undo } or nil,
+        },
+    }
+    ListChrome.hideSinglePagePager(self.list)
+    UIManager:show(self.list)
 end
 
 function Session:undo()
     local last = self.last_grade
     if not last then return end
-    self.plugin:run(function()
-        local restored = self.store:undoGrade(last.card, last.previous)
-        if not restored then
-            self.plugin:notify(_("Could not undo this grade. Reopen Review to refresh the queue."), 3)
-            return
-        end
-        self.cards = last.cards
-        self.position = last.position
-        self.graded = last.graded
+    if self.store:undoGrade(last.card, last.previous) then
+        self.graded = self.graded - 1
         self.last_grade = nil
-        self:showCard(true)
-    end, true)
-end
-
-function Session:revalidate()
-    local kept = {}
-    local current, now = self.cards[self.position], os.time()
-    for card_index, card in ipairs(self.cards) do
-        if card_index < self.position then
-            kept[#kept + 1] = card
-        else
-            local fresh = self.store:reviewCard(card.key)
-            if fresh and fresh.dictionary == card.dictionary and fresh.due_at <= now then
-                kept[#kept + 1] = fresh
-            end
-        end
+        self.offset = last.offset
+        self:showList()
+    else
+        self.plugin:notify(_("Could not undo this grade. Reopen Review to refresh the list."), 4)
     end
-    self.cards = kept
-    local next_card = kept[self.position]
-    if not current or not next_card or current.key ~= next_card.key or current.reviews ~= next_card.reviews then
-        self.revealed = false
-    end
-    return next_card ~= nil
 end
 
 function Session:grade(card, rating)
-    if self.grade_after and time.now() < self.grade_after then return end
-    self.grade_after = nil
+    if time.now() < self.grade_after then return end
     local now = os.time()
     local previous = {
         due_at = card.due_at, stability = card.stability, difficulty = card.difficulty,
         last_review = card.last_review, reviews = card.reviews,
     }
-    local cards_before, position_before, graded_before = self.cards, self.position, self.graded
-    local saved = self.store:gradeCard(card, rating, now, FSRS.schedule(card, rating, now))
-    self:close()
-    if saved then
-        self.last_grade = {
-            card = card, previous = previous, cards = cards_before, position = position_before,
-            graded = graded_before, rating = rating,
-        }
-        self.graded = graded_before + 1
-        self:nextCard()
-        return
-    end
-    -- The word was marked Known/Hidden (or its card changed) while Review was
-    -- open. Refresh the queue instead of leaving an unrecoverable card.
-    self.last_grade = nil
-    if self:revalidate() then
-        self:showCard(false)
+    if self.store:gradeCard(card, rating, now, FSRS.schedule(card, rating, now)) then
+        self.graded = self.graded + 1
+        self.last_grade = { card = card, rating = rating, previous = previous, offset = self.offset }
     else
-        self:nextCard()
+        self.plugin:notify(_("This word is no longer due. The list has been refreshed."), 4)
     end
+    self:showList()
 end
 
-function Session:showCard(revealed)
-    local card = self.cards[self.position]
-    self.complete = false
-    self.revealed = revealed
+function Session:showCard(key)
+    local card = self.store:reviewCard(key)
+    local now = os.time()
+    if not card or card.due_at > now then
+        self:showList()
+        self.plugin:notify(_("This word is no longer due. The list has been refreshed."), 4)
+        return
+    end
+    local preferred = self.plugin.reviewDictionary and self.plugin:reviewDictionary()
+    local fallback = self.plugin.defaultReviewDictionary and self.plugin:defaultReviewDictionary()
+    local definition, source = self.store:reviewEntry(key, preferred, fallback or card.dictionary)
     local viewer
-    local function button(label, action)
+    local function gradeButton(rating)
         return {
-            text = label,
+            text = T(_("%1 · %2"), ratings[rating], intervalLabel(card, rating, now)),
+            font_bold = false,
             callback = function()
-                if self.viewer == viewer then self.plugin:run(action, true) end
+                if self.viewer == viewer then
+                    self.plugin:run(function() self:grade(card, rating) end, true)
+                end
             end,
         }
     end
-    local buttons
-    if revealed then
-        local now = os.time()
-        local function gradeButton(rating)
-            local interval = intervalLabel(card, rating, now)
-            local label = interval and T(_("%1 · %2"), ratings[rating], interval) or ratings[rating]
-            return button(label, function() self:grade(card, rating) end)
-        end
-        buttons = { { gradeButton(1), gradeButton(2) }, { gradeButton(3), gradeButton(4) } }
-    else
-        buttons = { { button(_("Show meaning"), function() self:showCard(true) end) } }
-    end
-    local undo = self:undoButton()
-    if undo then buttons[#buttons + 1] = { undo } end
-    buttons[#buttons + 1] = { backButton(self) }
-    buttons[#buttons + 1] = {{ text = _("Close"), callback = function() self:finish() end }}
-
-    self.grade_after = revealed and time.now() + Review.GRADE_GUARD or nil
-    local answer
-    if revealed then
-        local preferred = self.plugin.reviewDictionary and self.plugin:reviewDictionary()
-        local fallback = self.plugin.defaultReviewDictionary and self.plugin:defaultReviewDictionary()
-        local definition, source = self.store:reviewEntry(card.key, preferred, fallback or card.dictionary)
-        answer = answerFor(card, definition or card.definition, source or card.dictionary)
-    end
     viewer = TextViewer:new{
-        title = T(_("Review · %1 of %2"), self.position, #self.cards),
-        text = answer or card.label,
-        buttons_table = buttons,
+        title = card.label, title_shrink_font_to_fit = true, text_format = "html", show_menu = false,
+        text = answerFor(card, definition or card.definition or "", source or card.dictionary),
+        buttons_table = {
+            { gradeButton(1), gradeButton(2) },
+            { gradeButton(3), gradeButton(4) },
+            { { text = _("Back to Review"), font_bold = false, callback = function() self:closeDetail() end } },
+        },
         close_callback = function()
-            if self.viewer == viewer then self:finish() end
+            if self.viewer == viewer then self.viewer = nil end
+            self:finish()
         end,
     }
-    self:close()
     self.viewer = viewer
+    self.grade_after = time.now() + Review.GRADE_GUARD
     UIManager:show(viewer)
 end
 
 function Review.show(plugin)
-    local existing = plugin.review_session
-    if existing and existing.active then
-        existing.plugin = plugin
-        existing.store = plugin:database()
-        existing:resume()
-        return existing
+    local session = plugin.review_session
+    if not session then
+        session = setmetatable({ plugin = plugin, offset = 0, graded = 0 }, Session)
+        plugin.review_session = session
     end
-    local session = setmetatable({
-        plugin = plugin, store = plugin:database(), cards = {}, position = 0, graded = 0,
-        active = true, complete = false,
-    }, Session)
-    plugin.review_session = session
-    session:nextCard()
+    session.store = plugin:database()
+    session:showList()
     return session
-end
-
-function Session:resume()
-    if not self.active then return end
-    if self.complete then
-        self:showComplete()
-    elseif self:revalidate() then
-        self:showCard(self.revealed == true)
-    else
-        self:nextCard()
-    end
-end
-
-function Session:finish()
-    self.active = false
-    if self.plugin.review_session == self then self.plugin.review_session = nil end
-    self:close()
 end
 
 return Review

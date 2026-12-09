@@ -55,21 +55,35 @@ do
         lookups = 5, unique_words = 3, known_relookups = 2,
         repeats = { { key = "conundrum", label = "conundrum", lookups = 3 } },
         known_words = { { key = "conundrum", label = "conundrum", lookups = 2 } },
-        chapters = { { chapter = "Chapter 1", lookups = 5 } },
+        chapters = { { chapter = "Chapter 1", lookups = 4 }, { chapter = "", lookups = 1 } },
         title_matched_history = 1, ambiguous_history = 0, unknown_status = 0,
     }))
     local lookups = byText(shown.items, "Lookups")
     assert(lookups and lookups.mandatory == "5" and lookups.select_enabled == false)
     assert(byText(shown.items, "Looked up again while known").mandatory == "2")
     local heading = byText(shown.items, "Looked up more than once")
-    assert(heading and heading.select_enabled == false)
+    assert(heading and heading.select_enabled == false and heading.text_bgcolor)
     local word = byText(shown.items, "conundrum")
-    assert(word and word.callback, "A repeated word must stay actionable")
+    assert(word and word.callback and word.mandatory == "3 lookups ›", "A repeated word must look actionable")
     word.callback()
     assert(profile_calls[1] and profile_calls[1].key == "conundrum")
     assert(profile_calls[1].on_change, "Changing a word from stats must refresh the report")
     assert(byText(shown.items, "By chapter").select_enabled == false)
+    assert(byText(shown.items, "Chapter 1").mandatory == "4")
+    assert(byText(shown.items, "No chapter recorded").mandatory == "1")
+    assert(byText(shown.items, "Overview").select_enabled == false)
+    assert(not byText(shown.items, "Back to LexiRead") and not byText(shown.items, "Close"))
+    assert(shown.opts.title_bar_left_icon == "chevron.left")
     assert(shown.opts.is_enable_shortcut == false)
+    assert(type(shown.opts.onLeftButtonTap) == "function", "Hardware Menu key must reach LexiRead Back")
+end
+
+do
+    local plugin = {
+        ui = { document = nil },
+        notify = function() end,
+    }
+    BookStats.show(plugin)
 end
 
 for name, module in pairs(saved) do package.loaded[name] = module end

@@ -4,10 +4,10 @@ LexiRead can check for a newer stable release, download it over Wi-Fi, verify it
 
 ## User workflow
 
-Open **Tools > More tools > LexiRead > About and updates**.
+Open **Tools > LexiRead > About and updates**.
 
-- **Check for updates** performs a manual check.
-- **Automatically check for updates** is optional and off by default. When enabled, LexiRead checks at most once every 24 hours while opening a book.
+- **Check for updates** starts a manual check and shows the result. Connect KOReader to the internet before checking.
+- **Check on book open (once a day)** is off by default. With it enabled, opening a book while online can trigger a check at most once every 24 hours. It asks before downloading or installing an update.
 - **Installed version** shows the version read from `_meta.lua`.
 
 If no update is available, LexiRead reports that the installed version is current. If an update is available, the review sheet shows the installed version, available version, release date, download size, release notes, **Download and install**, and **Later**. Nothing is downloaded without that action.
@@ -105,7 +105,7 @@ The UI distinguishes checking, up to date, update available, downloading, verify
 - `tests/updater_net.lua`: HTTPS, ETag headers, LuaSocket response shape, timeouts, rate limits, offline failure, and download sink.
 - `tests/updater_package.lua`: archive root, required files, path traversal, duplicates, unsupported types, version mismatch, and checksum verification.
 - `tests/updater_install.lua`: path resolution, successful replacement, failed replacement rollback, and SQLite `VACUUM INTO` backup.
-- `tests/updater_ui.lua`: About menu state, automatic-check default, pending-update cleanup, restart reminder, Wi-Fi cancellation, async transfer, and the verified-install path.
+- `tests/updater_ui.lua` covers the About menu, online and offline checks, cancellation, the automatic-check interval, pending-update cleanup, and the verified-install path.
 - `tests/updater_install.lua`: successful replacement, second-rename failure rollback, rollback failure, and SQLite `VACUUM INTO` backup.
 
 The native matrix runs the normal reading workflow with the updater code loaded and checks the About and updates menu. It does not download an update.

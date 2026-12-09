@@ -40,7 +40,7 @@ The Word Wise image uses Alice's Adventures in Wonderland. The other captures us
 1. Download [lexiread.koplugin.zip](https://github.com/thaiphucc/lexiread.koplugin/releases/latest) from the latest release.
 2. Unzip it and copy the `lexiread.koplugin` folder into KOReader's `plugins` directory. The folder must contain `main.lua` and `_meta.lua`.
 3. Restart KOReader and open a paginated EPUB.
-4. Open **Tools > More tools > LexiRead** for Review, My words, This book, Word Wise, History and data, and About and updates. The built-in glossary is selected by default.
+4. Open **Tools > LexiRead** for Review, My words, This book, Word Wise, History and data, and About and updates. The built-in glossary is selected by default.
 
 Look up a word three times, then return to a page that contains it. The default threshold is three. Open the dictionary popup to reach **Word profile** or **I already know this word**. Use **Lookup history** in a word profile to jump back to a saved reading position.
 
@@ -50,7 +50,7 @@ The reader menu opens a single LexiRead home with Review, My words, This book, W
 
 LexiRead checks the official [GitHub Releases](https://github.com/thaiphucc/lexiread.koplugin/releases) feed, not App Store or another marketplace. Automatic checks are optional and off by default.
 
-1. Open **Tools > More tools > LexiRead > About and updates > Check for updates**.
+1. Open **Tools > LexiRead > About and updates > Check for updates**.
 2. Review the available version, release date, download size and release notes.
 3. Choose **Download and install** only when you want to update.
 4. Choose **Restart now** or **Restart later**. The new version becomes active only after KOReader restarts.

@@ -112,7 +112,7 @@ local function showFirstMatch(ui)
 end
 
 local function profileButton(dialog, label)
-    for row_index, row in ipairs(dialog.buttons or {}) do
+    for row_index, row in ipairs(dialog.buttons_table or {}) do
         for button_index, button in ipairs(row) do
             if button.text == label then return button end
         end
@@ -205,13 +205,13 @@ local function run()
     profile_button:onTapSelectButton()
     local profile = waitFor("word profile", 3, function()
         local top = UIManager:getTopmostVisibleWidget()
-        if top and top ~= popup and top.buttons then return top end
+        if top and top ~= popup and top.text_format == "html" then return top end
     end)
     screenshot("02-word-profile")
-    assert(type(profile.title) == "string" and profile.title:find("Definition:", 1, true),
+    assert(profile.title == WORD and profile.text:find("Definition", 1, true),
         "Word profile is missing the saved definition")
-    assert(profile.title:find("Reading context", 1, true), "Word profile is missing reading context")
-    profileButton(profile, _("Close")).callback()
+    assert(profile.text:find("Reading context", 1, true), "Word profile is missing reading context")
+    profile:onClose()
     ui.highlight:clear()
     popup = holdLookup()
     known_button = assert(popup.button_table:getButtonById("lexiread_known"), "Mark-known popup button missing after profile")
@@ -241,7 +241,7 @@ local function run()
     assert(store:query("SELECT 1 FROM cards WHERE word_key = ?", WORD)[1],
         "Resuming did not recreate the missed card")
     profile = assert(UIManager:getTopmostVisibleWidget(), "Reactivated profile did not open")
-    profileButton(profile, _("Close")).callback()
+    profile:onClose()
     ui.highlight:clear()
     logger.info("LEXIREAD NATIVE CHECK", "automatic resumption disabled, manual resumption via word profile")
 
@@ -335,7 +335,7 @@ local function run()
     profile_button:onTapSelectButton()
     local profile = waitFor("word profile for timeline", 3, function()
         local top = UIManager:getTopmostVisibleWidget()
-        if top and top ~= popup and top.buttons then return top end
+        if top and top ~= popup and top.text_format == "html" then return top end
     end, visibleWidget)
     profileButton(profile, _("Lookup history")).callback()
     local timeline = waitFor("lookup timeline", 3, function()
@@ -344,14 +344,11 @@ local function run()
             and top.title:find("Lookups for", 1, true) then return top end
     end, visibleWidget)
     screenshot("06-timeline")
-    local timeline_back
-    for item_index, item in ipairs(timeline.items or timeline.item_table or {}) do
-        if item.text == _("Back to word") then timeline_back = item end
-    end
-    assert(timeline_back, "Timeline must expose Back to word")
-    timeline_back.callback()
+    assert(timeline.title_bar_left_icon == "chevron.left", "Timeline Back belongs in the title bar")
+    assert(type(timeline.onLeftButtonTap) == "function", "Hardware Menu key must return to the word")
+    timeline:onLeftButtonTap()
     profile = UIManager:getTopmostVisibleWidget()
-    assert(profile and profile.buttons, "Back to word must return to the profile")
+    assert(profile and profile.text_format == "html", "Back to word must return to the profile")
     profileButton(profile, _("Lookup history")).callback()
     timeline = waitFor("lookup timeline for jump", 3, function()
         local top = UIManager:getTopmostVisibleWidget()
@@ -383,47 +380,43 @@ local function run()
 
     require("lexiread/library").show(plugin)
     local library = widgetTitled(_("My words"), "My words screen")
+    assert(library.custom_title_bar.actions[1].text == "Search")
+    assert(not library.is_enable_shortcut and library.item_table[1].text == WORD)
     screenshot("08-library")
     UIManager:close(library)
     UIManager:forceRePaint()
 
-    require("lexiread/review").show(plugin)
-    local review = waitFor("Review screen", 5, function()
-        local top = UIManager:getTopmostVisibleWidget()
-        if top and type(top.title) == "string" and top.title:find("^Review") then return top end
-    end, visibleWidget)
-    screenshot("09-review")
-    local reveal = assert(buttonByText(review, _("Show meaning")), "Review reveal button missing")
-    reveal.callback()
-    local answer = waitFor("review answer", 3, function()
-        local top = UIManager:getTopmostVisibleWidget()
-        if top and top ~= review and type(top.title) == "string" and top.title:find("^Review") then return top end
-    end, visibleWidget)
-    local full_entry = assert(store:reviewEntry(WORD, plugin:reviewDictionary()), "No full StarDict entry was saved")
-    assert(answer.text:find(full_entry, 1, true), "Review did not render the full StarDict entry")
-    screenshot("10-review-answer")
-    local grade = assert(buttonByText(answer, _("Good")), "Review grade button missing")
-    grade.callback()
-    local card = store:query("SELECT reviews, due_at FROM cards WHERE word_key = ?", WORD)[1]
-    assert(card and card.reviews == 1 and card.due_at > os.time(), "Review grade was not saved")
-    local completion = waitFor("Review completion", 3, function()
-        local top = UIManager:getTopmostVisibleWidget()
-        if top and top.title == _("Review complete") then return top end
-    end, visibleWidget)
-    screenshot("10-review-complete")
-    local undo = assert(buttonByText(completion, _("Undo last grade")), "Review completion lacks Undo")
-    undo.callback()
-    card = store:query("SELECT reviews, due_at FROM cards WHERE word_key = ?", WORD)[1]
-    assert(card and card.reviews == 0 and card.due_at <= os.time(), "Review undo did not restore the card")
-    local restored = waitFor("restored Review card", 3, function()
-        local top = UIManager:getTopmostVisibleWidget()
-        if top and type(top.title) == "string" and top.title:find("^Review") then return top end
-    end, visibleWidget)
-    assert(buttonByText(restored, _("Close"))).callback()
-    assert(not plugin.review_session, "Closing Review must end its session")
-    UIManager:forceRePaint()
-
     local Review = require("lexiread/review")
+    local function rowFor(items, label)
+        for _, row in ipairs(items) do
+            if row.text == label or row.id == label then return row end
+        end
+    end
+    local function openDue(session)
+        local row = assert(rowFor(session.list.item_table, WORD), "Expected a due-word row")
+        session.list:onMenuSelect(row)
+        return assert(session.viewer, "Selecting a word must open its full definition")
+    end
+    local session = Review.show(plugin)
+    assert(not session.viewer and session.list.title == "Review")
+    screenshot("09-review")
+    local answer = openDue(session)
+    local full_entry = assert(store:reviewEntry(WORD, plugin:reviewDictionary()), "No full StarDict entry was saved")
+    local html_entry = require("util").htmlEscape(full_entry):gsub("\n", "<br/>")
+    assert(answer.text:find(html_entry, 1, true), "Review did not render the full StarDict entry")
+    screenshot("10-review-answer")
+    coroutine.yield(0.5)
+    assert(buttonByText(answer, _("Good")), "Review grade button missing").callback()
+    local card = store:reviewCard(WORD)
+    assert(card and card.reviews == 1 and card.due_at > os.time(), "Review grade was not saved")
+    assert(UIManager:getTopmostVisibleWidget() == session.list and not session.viewer)
+    screenshot("10-review-complete")
+    assert(session.list.custom_title_bar.actions[1], "Review list lacks Undo").callback()
+    card = store:reviewCard(WORD)
+    assert(card and card.reviews == 0 and card.due_at <= os.time(), "Review undo did not restore the card")
+    session.list:onClose()
+    assert(not plugin.review_session, "Closing Review must end its session")
+
     local Schedule = require("lexiread/schedule")
     local original_limit = Schedule.NEW_PER_DAY
     Schedule.NEW_PER_DAY = 1
@@ -431,21 +424,19 @@ local function run()
     store:saveDefinition("ubiquitous", dictionary_name, "Present almost everywhere.", "Present almost everywhere.")
     store:createEligibleCards(1, dictionary_name, os.time(), "ubiquitous")
 
-    local limited_review = Review.show(plugin)
-    assert(buttonByText(limited_review.viewer, _("Show meaning"))).callback()
+    local limited = Review.show(plugin)
+    answer = openDue(limited)
     coroutine.yield(0.5)
-    assert(buttonByText(limited_review.viewer, _("Good"))).callback()
-    local limit_view = widgetTitled(_("Review"), "daily limit")
-    assert(limit_view.text:find("Daily new-card limit", 1, true))
-    assert(buttonByText(limit_view, _("Back to LexiRead"))).callback()
+    assert(buttonByText(answer, _("Good"))).callback()
+    assert(limited.list.item_table[1].text == _("Daily new-card limit reached"))
+    limited.list.custom_title_bar.title_options.left_icon_tap_callback()
     require("lexiread/hub").close()
-    assert(Review.show(plugin) == limited_review, "Back must preserve the same daily-limit review session")
-    local resumed_limit = widgetTitled(_("Review"), "daily limit after Back")
-    assert(resumed_limit.text:find("Daily new-card limit", 1, true))
+    assert(Review.show(plugin) == limited, "Back must preserve the daily-limit review session")
+    assert(limited.list.item_table[1].text == _("Daily new-card limit reached"))
     screenshot("10-review-daily-limit")
-    assert(buttonByText(resumed_limit, _("Undo last grade")), "Undo missing after leaving the daily-limit screen").callback()
+    assert(limited.list.custom_title_bar.actions[1], "Undo missing after leaving Review").callback()
     assert(store:reviewCard(WORD).reviews == 0, "Undo after Back should restore the graded card")
-    assert(buttonByText(limited_review.viewer, _("Close"))).callback()
+    limited.list:onClose()
     Schedule.NEW_PER_DAY = original_limit
     logger.info("LEXIREAD NATIVE CHECK", "daily new-card limit, Back, and Undo")
 
@@ -454,63 +445,60 @@ local function run()
         local widget = ui.menu.menu_container and ui.menu.menu_container[1]
         if widget and widget.tab_item_table then return widget end
     end, visibleWidget)
-    local function findMenu(items, label)
-        for item_index, item in ipairs(items or {}) do
-            if item.text == label then return item end
-            local found = findMenu(item.sub_item_table, label)
-            if found then return found end
+    local lexiread_item = assert(ui.menu.menu_items and ui.menu.menu_items.lexiread, "LexiRead menu item missing")
+    assert(lexiread_item.sub_item_table_func, "LexiRead must be a native submenu")
+    local function findPath(items)
+        for _, item in ipairs(items or {}) do
+            if item == lexiread_item or item.id == "lexiread" then return { item } end
+            local path = findPath(item.sub_item_table)
+            if path then table.insert(path, 1, item); return path end
         end
     end
-    local lexiread_item = ui.menu.menu_items and ui.menu.menu_items.lexiread
-        or findMenu(main_menu.tab_item_table, _("LexiRead"))
-    assert(lexiread_item, "LexiRead menu item missing")
-    assert(lexiread_item.callback, "LexiRead must expose its canonical home action")
-    local Hub = require("lexiread/hub")
-    lexiread_item.callback()
-    local hub = assert(Hub.current, "LexiRead home did not open")
-    assert(hub.title == _("LexiRead"), "LexiRead home title mismatch")
-    UIManager:forceRePaint()
-    screenshot("11-main-menu")
-    local function hubButton(widget, label)
-        for row_index, row in ipairs(widget.buttons or {}) do
-            for button_index, button in ipairs(row) do
-                if button.text == label or (type(button.text) == "string"
-                    and button.text:find(label, 1, true) == 1) then return button end
-            end
-        end
+    local path, tab
+    for index, items in ipairs(main_menu.tab_item_table) do
+        path = findPath(items)
+        if path then tab = index; break end
     end
-    local wordwise_button = assert(hubButton(hub, _("Word Wise")), "Hub Word Wise action missing")
-    wordwise_button.callback()
-    local wordwise_hub = assert(Hub.current, "Word Wise settings did not open")
-    assert(wordwise_hub.title == _("Word Wise"), "Word Wise title mismatch")
-    assert(hubButton(wordwise_hub, _("Definition dictionary")), "Definition dictionary missing")
-    local definitions_button = assert(hubButton(wordwise_hub, _("Definitions on page")),
-        "Word Wise definitions group missing")
-    assert(definitions_button.callback, "Definitions group must open")
-    definitions_button.callback()
-    local definitions_hub = assert(Hub.current, "Definitions settings did not open")
-    assert(type(definitions_hub.title) == "string"
-        and definitions_hub.title:find(_("Definitions on page"), 1, true) == 1,
-        "Definitions title mismatch")
-    assert(hubButton(definitions_hub, _("Show definitions")), "Definition settings must stay in the hub")
-    UIManager:forceRePaint()
-    screenshot("12-word-wise-menu")
-    local back = assert(hubButton(definitions_hub, _("Back")), "Nested settings need Back")
-    back.callback()
-    local wordwise_again = assert(Hub.current, "Word Wise did not reopen")
-    assert(wordwise_again.title == _("Word Wise"), "Back must return to Word Wise")
-    local home_back = assert(hubButton(wordwise_again, _("Back to LexiRead")), "Word Wise must return home")
-    home_back.callback()
-    local home_again = assert(Hub.current, "LexiRead home did not reopen")
-    assert(home_again.title == _("LexiRead"), "Back must return to LexiRead")
-    local about_button = assert(hubButton(home_again, _("About and updates")), "About and updates action missing")
-    about_button.callback()
-    local about = assert(Hub.current, "About and updates did not open")
-    assert(about.title == _("About and updates"), "About title mismatch")
-    assert(hubButton(about, _("Check for updates")), "Check for updates action missing")
-    UIManager:forceRePaint()
-    screenshot("13-about-updates")
-    UIManager:close(UIManager:getTopmostVisibleWidget())
+    if tab then
+        main_menu.bar:switchToTab(tab)
+        main_menu:switchMenuTab(tab)
+        for _, item in ipairs(path) do main_menu:onMenuSelect(item) end
+        assert(rowFor(main_menu.item_table, "book"), "Opening LexiRead must show its native submenu")
+        screenshot("11-main-menu")
+        local wordwise = assert(rowFor(main_menu.item_table, "wordwise"), "Word Wise submenu missing")
+        main_menu:onMenuSelect(wordwise)
+        local definitions = nil
+        for _, item in ipairs(main_menu.item_table) do
+            if item.text == "Definitions on page" then definitions = item end
+        end
+        assert(definitions, "Definitions settings missing")
+        main_menu:onMenuSelect(definitions)
+        assert(rowFor(main_menu.item_table, _("Show definitions")))
+        screenshot("12-word-wise-menu")
+        main_menu:backToUpperMenu()
+        main_menu:backToUpperMenu()
+        local about = assert(rowFor(main_menu.item_table, "about"), "Updates submenu missing")
+        main_menu:onMenuSelect(about)
+        assert(rowFor(main_menu.item_table, _("Check for updates")))
+        assert(rowFor(main_menu.item_table, _("Check on book open (once a day)")))
+        screenshot("13-about-updates")
+        main_menu:onClose()
+    else
+        -- ZenOS can replace the native tool tabs with its App Launcher.
+        local scanner = require("modules/menu/app_launcher/plugin_scan")
+        local open = assert(scanner.resolve("lexiread", scanner.SUBMENU), "ZenOS could not open LexiRead's submenu")
+        main_menu:onClose()
+        local launcher = open()
+        assert(launcher and launcher.title == _("LexiRead"), "ZenOS App Launcher did not show LexiRead")
+        screenshot("11-main-menu")
+        assert(rowFor(launcher.item_table, "book"), "Opening LexiRead must show its submenu")
+        local wordwise = assert(rowFor(launcher.item_table, "wordwise"), "Word Wise submenu missing")
+        assert(wordwise.sub_item_table or wordwise.sub_item_table_func)
+        UIManager:close(launcher)
+        local back = plugin:showLexiReadMenu()
+        assert(back and rowFor(back.item_table, "book"), "Back must reopen the ZenOS LexiRead submenu")
+        UIManager:close(back)
+    end
     UIManager:forceRePaint()
     logger.info("LEXIREAD NATIVE CHECK", "This book, library, review, grade, root, Word Wise and About menus")
 end

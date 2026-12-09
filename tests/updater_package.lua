@@ -38,9 +38,12 @@ local base = {
     { path = "lexiread.koplugin/lexiread/overlay.lua", mode = "file", index = 8 },
     { path = "lexiread.koplugin/lexiread/library.lua", mode = "file", index = 9 },
     { path = "lexiread.koplugin/lexiread/hints.lua", mode = "file", index = 10 },
+    { path = "lexiread.koplugin/lexiread/listchrome.lua", mode = "file", index = 11 },
+    { path = "lexiread.koplugin/lexiread/listheader.lua", mode = "file", index = 12 },
+    { path = "lexiread.koplugin/lexiread/richtext.lua", mode = "file", index = 13 },
 }
 local manifest = assert(Package.inspect(reader(base), "0.4.0"))
-assert(manifest.version.minor == 4 and #manifest.files == 10)
+assert(manifest.version.minor == 4 and #manifest.files == 13)
 assert(not Package.inspect(reader(base), "0.5.0"), "Version mismatch must fail")
 assert(not Package.inspect(reader({{ path = "../bad", mode = "file" }}), "0.5.0"))
 assert(not Package.inspect(reader({{ path = "other/main.lua", mode = "file" }}), "0.5.0"))
@@ -50,7 +53,7 @@ assert(not Package.inspect(reader({{ path = "lexiread.koplugin/main.lua", mode =
     { path = "lexiread.koplugin/main.lua", mode = "file" }}), "0.5.0"))
 local unexpected = {}
 for _, e in ipairs(base) do unexpected[#unexpected + 1] = e end
-unexpected[#unexpected + 1] = { path = "lexiread.koplugin/README.txt", mode = "file", index = 11 }
+unexpected[#unexpected + 1] = { path = "lexiread.koplugin/README.txt", mode = "file", index = 14 }
 assert(not Package.inspect(reader(unexpected), "0.5.0"))
 
 assert(Package.parse_checksum(string.rep("A", 64) .. "  lexiread.koplugin.zip") == string.rep("a", 64))

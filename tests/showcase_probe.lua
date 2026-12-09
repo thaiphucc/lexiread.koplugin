@@ -61,15 +61,10 @@ local function openMainMenu(ui)
     end)
     local lexiread = ui.menu.menu_items and ui.menu.menu_items.lexiread
     assert(lexiread, "LexiRead menu missing")
-    assert(lexiread.callback, "LexiRead must expose its canonical home action")
-    lexiread.callback()
+    assert(lexiread.sub_item_table_func, "LexiRead must be a native submenu")
+    menu:onMenuSelect(lexiread)
     UIManager:forceRePaint()
     return menu, lexiread
-end
-
-local function closeMainMenu(ui)
-    ui.menu:onCloseReaderMenu()
-    UIManager:forceRePaint()
 end
 
 local function libraryMenu(plugin)
@@ -81,36 +76,19 @@ local function libraryMenu(plugin)
 end
 
 local function runEmpty(ui, plugin)
-    openMainMenu(ui)
-    local Hub = require("lexiread/hub")
-    local hub = assert(Hub.current, "LexiRead home missing")
-    assert(hub.title == "LexiRead", "LexiRead home title mismatch")
+    local menu = openMainMenu(ui)
     screenshot("01-root-setup")
-    local function hubButton(widget, label)
-        for row_index, row in ipairs(widget.buttons or {}) do
-            for button_index, button in ipairs(row) do
-                if button.text == label or (type(button.text) == "string"
-                    and button.text:find(label, 1, true) == 1) then return button end
-            end
-        end
+    local wordwise
+    for _, item in ipairs(menu.item_table) do
+        if item.id == "wordwise" then wordwise = item end
     end
-    local wordwise = assert(hubButton(hub, "Word Wise"), "Word Wise action missing")
-    wordwise.callback()
-    local wordwise_hub = assert(Hub.current, "Word Wise settings missing")
-    assert(wordwise_hub.title == "Word Wise", "Word Wise title mismatch")
-    assert(hubButton(wordwise_hub, "Definition dictionary"), "Definition dictionary missing")
+    menu:onMenuSelect(assert(wordwise, "Word Wise submenu missing"))
     screenshot("02-word-wise-setup")
-    local dictionary = assert(hubButton(wordwise_hub, "Definition dictionary"))
-    dictionary.callback()
-    local dictionary_hub = assert(Hub.current, "Definition dictionary hub missing")
-    assert(type(dictionary_hub.title) == "string"
-        and dictionary_hub.title:find("Definition dictionary", 1, true) == 1,
-        "Definition dictionary title mismatch")
-    UIManager:forceRePaint()
+    local dictionary = assert(findMenu(menu.item_table, "Definition dictionary"))
+    menu:onMenuSelect(dictionary)
+    assert(findMenu(menu.item_table, "LexiRead glossary (built in)"))
     screenshot("03-hint-dictionary")
-    Hub.close()
-    Hub.close()
-    Hub.close()
+    menu:onClose()
 
     libraryMenu(plugin)
     screenshot("04-library-empty")
@@ -145,7 +123,7 @@ end
 
 local function runPopulated(ui, plugin)
     local menu = libraryMenu(plugin)
-    local search = assert(findMenu(menu.items or menu.item_table, "Search"), "Library search row missing")
+    local search = assert(findMenu(menu.custom_title_bar.actions, "Search"), "Library search row missing")
     search.callback()
     local input = waitFor("library search", 5, function()
         local widget = top()
@@ -155,17 +133,17 @@ local function runPopulated(ui, plugin)
     UIManager:close(input)
     UIManager:forceRePaint()
 
-    local filter = assert(findMenu(menu.items or menu.item_table, "Filter"), "Library filter row missing")
+    local filter = assert(findMenu(menu.custom_title_bar.actions, "Filter"), "Library filter row missing")
     filter.callback()
     screenshot("14-library-filter")
     closeTop()
 
-    local sort = assert(findMenu(menu.items or menu.item_table, "Sort"), "Library sort row missing")
+    local sort = assert(findMenu(menu.custom_title_bar.actions, "Sort"), "Library sort row missing")
     sort.callback()
     screenshot("15-library-sort")
     closeTop()
 
-    search = assert(findMenu(menu.items or menu.item_table, "Search"), "Library search row missing")
+    search = assert(findMenu(menu.custom_title_bar.actions, "Search"), "Library search row missing")
     search.callback()
     input = waitFor("library search for no-match", 5, function()
         local widget = top()
@@ -195,7 +173,7 @@ local function runPopulated(ui, plugin)
             if widget and widget.title and widget.title:find(row.label, 1, true) then return widget end
         end)
         local hide = nil
-        for _, button_row in ipairs(profile.buttons or {}) do
+        for _, button_row in ipairs(profile.buttons_table or {}) do
             for button_index, button in ipairs(button_row) do
                 if button.text == "Hide this word" then hide = button end
             end

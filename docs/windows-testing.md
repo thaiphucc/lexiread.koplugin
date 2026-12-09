@@ -11,7 +11,7 @@ python tools/fetch_test_books.py
 wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.sh launch stock alice
 ~~~
 
-Hold the left mouse button over **curious**, **garden**, or **creature** to look it up. After it reaches the threshold, move away from the dictionary popup and check the Word Wise hint or mark. Open **Tools → More tools → LexiRead** for the book’s lookups, review, and settings.
+Hold the left mouse button over **curious**, **garden**, or **creature** to look it up. After it reaches the threshold, move away from the dictionary popup and check the Word Wise hint or mark. Open **Tools → LexiRead** for the book’s lookups, review, and settings.
 
 Replace **stock** with **zenos** or **simpleui** to switch UI profiles. Replace **alice** with **sherlock** for another real book or with **first** for a small fixture. The two Gutenberg books share the selected UI's real-book profile, separate from fixture books. Close one KOReader window before relaunching the same profile.
 
@@ -51,9 +51,9 @@ wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.
 
 ## Manual reading check
 
-1. Open **first.epub**, then **Tools → More tools → LexiRead**. The built-in glossary is the default Word Wise source; **Word Wise → Definition dictionary** can switch to an installed English–English dictionary. Hold **conundrum** three times and verify the popup's counter and the **Word profile** row.
+1. Open **first.epub**, then **Tools → LexiRead**. The built-in glossary is the default Word Wise source; **Word Wise → Definition dictionary** can switch to an installed English–English dictionary. Hold **conundrum** three times and verify the popup's counter and the **Word profile** row.
 2. Open **second.epub**. Check Word Wise above the same word, then switch its position to below. Tap the word or its hint and check that the counter increases once.
 3. Tap **I already know this word**. Both reading aids disappear and the explanation appears. Repeat with **Start helping again after a lookup** enabled and disabled.
-4. Open **This book's lookups** and compare the activity with the word's full history. From **Review**, tap **Show meaning**, check the interval labels, grade a card and reopen the page to check the saved schedule.
+4. Open **This book's lookups** and compare the activity with the word's full history. In **Review**, select a due word to open its definition. Check the interval labels, grade it, and reopen Review to check the saved schedule.
 5. Repeat on the three reader configurations before testing on Kobo or Kindle. Check a small viewport, larger fonts and both screen orientations on the real reader.
 6. With `en-en` selected, confirm a gloss that fits is complete, and a gloss that cannot fit is absent while its word mark and tap target remain. Check above and below positions.

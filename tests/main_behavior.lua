@@ -44,7 +44,11 @@ package.loaded["ui/widget/infomessage"] = { new = function(_, opts) return opts 
 package.loaded["device"] = { screen = { scaleBySize = function(_, n) return n end } }
 package.loaded["ffi/util"] = { template = function() return function(value) return value end end }
 package.loaded["ui/trapper"] = { wrap = function(_, fn) return fn() end }
-package.loaded["ui/uimanager"] = { show = function() end, close = function() end }
+package.loaded["ui/uimanager"] = {
+    show = function() end,
+    close = function() end,
+    getTopmostVisibleWidget = function() return nil end,
+}
 package.loaded["ui/widget/container/widgetcontainer"] = { extend = function(_, child) return class():extend(child) end }
 package.loaded["libs/libkoreader-lfs"] = {}
 package.loaded["logger"] = { warn = function() end }
@@ -64,11 +68,6 @@ package.loaded["lexiread/hints"] = hints
 package.loaded["lexiread/hub"] = hub
 package.loaded["lexiread/library"] = {}
 package.loaded["lexiread/lookup"] = {}
-package.loaded["lexiread/navigation"] = {
-    root = function() return {} end,
-    menu_text = function(row) return row.text end,
-    wordwise_state = function() return "On" end,
-}
 local overlay_state = {}
 package.loaded["lexiread/overlay"] = {
     new = function()
@@ -175,10 +174,60 @@ assert(calls.lookup and calls.lookup > 0, "Opening with the bundled source must 
 local items = {}
 plugin.menuState = function() return { due = 0, waiting = 0, words = 0, has_document = false } end
 plugin:addToMainMenu(items)
-assert(items.lexiread and items.lexiread.callback, "The native LexiRead entry must open the canonical home")
-assert(items.lexiread.sub_item_table == nil, "The canonical hub must not be buried in a second menu tree")
-items.lexiread.callback()
-assert(hub.shown == 1, "The native entry must open the hub")
+assert(items.lexiread and items.lexiread.sub_item_table_func, "The native LexiRead entry must open a submenu")
+local sections = items.lexiread.sub_item_table_func()
+assert(sections[1].id == "review" and sections[3].id == "book")
+assert(sections[4].sub_item_table_func and sections[5].sub_item_table_func and sections[6].sub_item_table_func,
+    "Submenus must be created lazily when opened")
+assert(hub.shown == 0, "The native menu must not open a floating dialog")
+
+-- Back returns to the native LexiRead submenu, not the root Tools tab.
+do
+    local target = { id = "lexiread", text = "LexiRead" }
+    local opened
+    local container = {
+        tab_item_table = { { target } },
+        bar = { switchToTab = function(_, tab) opened = { tab = tab } end },
+        switchMenuTab = function(_, tab) opened.tab = tab end,
+        openMenu = function(_, path, animate) opened.path, opened.animate = path, animate end,
+    }
+    local menu = {
+        menu_items = { lexiread = target },
+        tab_item_table = { { target } },
+        onShowMenu = function(self) self.menu_container = { container } end,
+    }
+    plugin.ui = { menu = menu }
+    assert(plugin:showLexiReadMenu() == container)
+    assert(opened.tab == 1 and opened.path == "1.1" and opened.animate == false)
+    assert(hub.shown == 0, "Native Back must not use the floating fallback")
+end
+
+do
+    local launcher = { title = "LexiRead", item_table = { { id = "book" } } }
+    local menu_closed = false
+    local menu = {
+        menu_items = { lexiread = { id = "lexiread" } },
+        tab_item_table = { { { id = "settings" } } },
+        menu_container = { {} },
+        onShowMenu = function() error("ZenOS Back must not open the stock root menu") end,
+        onCloseReaderMenu = function() menu_closed = true end,
+    }
+    local scanner = { SUBMENU = "__menu_submenu", resolve = function(key, method)
+        assert(key == "lexiread" and method == "__menu_submenu")
+        return function() return launcher end
+    end }
+    local saved_scanner = package.loaded["modules/menu/app_launcher/plugin_scan"]
+    package.loaded["modules/menu/app_launcher/plugin_scan"] = scanner
+    plugin.ui = { menu = menu }
+    assert(plugin:showLexiReadMenu() == launcher)
+    assert(menu_closed, "The stock menu must close before the ZenOS launcher opens")
+    assert(hub.shown == 0, "ZenOS must not fall back to the stock floating menu")
+    package.loaded["modules/menu/app_launcher/plugin_scan"] = saved_scanner
+end
+
+plugin.ui = nil
+assert(plugin:showLexiReadMenu() == true)
+assert(hub.shown == 1, "No native menu API must retain the Hub fallback")
 
 for name, module in pairs(saved) do package.loaded[name] = module end
 print("Main behavior tests passed")

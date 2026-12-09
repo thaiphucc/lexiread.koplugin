@@ -13,6 +13,9 @@ Package.REQUIRED = {
     "lexiread.koplugin/lexiread/overlay.lua",
     "lexiread.koplugin/lexiread/library.lua",
     "lexiread.koplugin/lexiread/hints.lua",
+    "lexiread.koplugin/lexiread/listchrome.lua",
+    "lexiread.koplugin/lexiread/listheader.lua",
+    "lexiread.koplugin/lexiread/richtext.lua",
 }
 
 local function safe_path(path)
