@@ -1,5 +1,7 @@
 local Words = require("lexiread/words")
+local Context = require("lexiread/context")
 local logger = require("logger")
+local util = require("util")
 
 local Lookup = {}
 
@@ -16,15 +18,28 @@ local function sentenceAround(text, word, title, chapter)
             text = Words.clean(text:sub(#prefix + 1))
         end
     end
-    text = text:gsub("%s+([%.%!%?])", "%1")
-    local key = Words.key(word)
-    if key ~= "" then
-        for sentence in text:gmatch("[^%.%!%?]+[%.%!%?]?") do
-            local clean = Words.clean(sentence)
-            if clean ~= "" and Words.key(clean):find(key, 1, true) then return clean end
+    return Context.sentence(text, word)
+end
+
+local function sentenceFromTextNode(document, position, word)
+    if not document.getTextFromXPointer or type(position) ~= "string" then return end
+    local offset = tonumber(position:match("%.(%d+)$"))
+    if not offset then return end
+    local node = tryContext(document.getTextFromXPointer, document, position)
+    if type(node) ~= "string" then return end
+    for byte in node:gmatch("()" .. util.UTF8_CHAR_PATTERN) do
+        if offset == 0 then
+            local sentence, complete = Context.sentence(node, word, byte)
+            -- Text nodes split by inline formatting can start inside a
+            -- sentence. In that case keep the context supplied by KOReader.
+            if complete and (sentence:match("%a") or ""):match("%u")
+                and Words.key(sentence):find(Words.key(word), 1, true) then
+                return sentence
+            end
+            return
         end
+        offset = offset - 1
     end
-    return text
 end
 
 local function fromBook(ui, now, cleaned, selection, highlight)
@@ -35,8 +50,8 @@ local function fromBook(ui, now, cleaned, selection, highlight)
     if ui.toc and ui.toc.getTocTitleOfCurrentPage then
         chapter = Words.clean(tryContext(ui.toc.getTocTitleOfCurrentPage, ui.toc))
     end
-    local excerpt = ""
-    if type(selection.pos0) == "string" and type(selection.pos1) == "string"
+    local excerpt = sentenceFromTextNode(document, selection.pos0, selection.text or cleaned) or ""
+    if excerpt == "" and type(selection.pos0) == "string" and type(selection.pos1) == "string"
         and document.extendXPointersToSentenceSegment then
         local sentence = tryContext(document.extendXPointersToSentenceSegment, document, selection.pos0, selection.pos1)
         if sentence then excerpt = sentenceAround(sentence.text, selection.text or cleaned, title, chapter) end

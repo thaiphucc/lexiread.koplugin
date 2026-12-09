@@ -19,7 +19,7 @@ local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local _ = require("gettext")
 
-local Words = require("lexiread/words")
+local Context = require("lexiread/context")
 
 local LookupList = FocusManager:extend{ covers_fullscreen = true }
 local LookupRow = InputContainer:extend{}
@@ -27,10 +27,10 @@ local LookupRow = InputContainer:extend{}
 function LookupRow:init()
     local padding = Screen:scaleBySize(14)
     local width = self.width - 2 * padding
-    local text = Words.clean(self.event.excerpt)
+    local text = Context.sentence(self.event.excerpt, self.event.label or self.word)
     local stamp = self.event.looked_up_at
     -- @translators Short date and time on a lookup list row.
-    local date = os.date(os.date("%Y-%j", stamp) == self.today and _("%H:%M") or _("%b %d, %H:%M"), stamp)
+    local date = os.date(_("%d %b %Y, %H:%M"), stamp)
     local time = TextWidget:new{
         text = date, face = Font:getFace("smallinfofont", 15),
         fgcolor = Blitbuffer.Color8(0x60),
@@ -40,15 +40,20 @@ function LookupRow:init()
     local title = TextWidget:new{
         text = self.headline, face = Font:getFace("smallinfofontbold", 20), max_width = title_width,
     }
-    local preview = TextBoxWidget:new{
-        text = text ~= "" and text or _("No reading context saved"),
-        face = Font:getFace("NotoSerif-Regular.ttf", 17),
-        fgcolor = text ~= "" and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_DARK_GRAY,
-        width = width,
-        height = Screen:scaleBySize(52),
-        height_adjust = true,
-        height_overflow_show_ellipsis = true,
-    }
+    local face = Font:getFace("NotoSerif-Regular.ttf", 17)
+    local function makePreview(visible_text)
+        return TextBoxWidget:new{
+            text = visible_text, face = face, width = width,
+            fgcolor = text ~= "" and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_DARK_GRAY,
+        }
+    end
+    local visible_text = text ~= "" and Context.preview(text, function(candidate)
+        local widget = makePreview(candidate)
+        local fits = widget:getSize().h <= Screen:scaleBySize(52) and not widget.has_split_inside_word
+        widget:free()
+        return fits
+    end) or _("No reading context saved")
+    local preview = makePreview(visible_text)
     local top = HorizontalGroup:new{
         align = "center",
         title,
@@ -149,10 +154,9 @@ function LookupList:showPage(page)
     self.rows = {}
     self.layout = header:generateVerticalLayout()
     local content = VerticalGroup:new{ align = "left", header }
-    local today = os.date("%Y-%j")
     for _, event in ipairs(self.events) do
         local row = LookupRow:new{
-            event = event, headline = self.headline(event), today = today,
+            event = event, headline = self.headline(event), word = self.word,
             width = width, height = row_height, show_parent = self,
             callback = function() self.activate(event, self) end,
             hold_callback = function() self.preview(event) end,

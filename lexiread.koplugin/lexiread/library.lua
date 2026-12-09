@@ -186,6 +186,7 @@ end
 function Library.showTimeline(plugin, word, _offset, close_parent)
     local timeline = LookupList:new{
         title = T(_("Lookups for %1"), word.label),
+        word = word.label,
         total = word.lookup_count,
         fetch = function(offset, limit)
             return plugin:database():timeline(word.key, limit, offset)
