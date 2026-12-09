@@ -296,6 +296,13 @@ local session_group = assert(review_menu[4])
 local undo_item = session_group.sub_item_table[1]
 undo_item.sub_item_table[3].callback()
 assert(plugin:reviewSettings().undo_depth == 3, "Undo depth resolves to 3")
+assert(daily.help_text and daily.help_text:find("Control how many", 1, true),
+    "Review groups must expose native long-press help")
+assert(undo_item.help_text and undo_item.help_text:find("undo", 1, true),
+    "Review setting rows must expose native long-press help")
+local history_items = sections[6].sub_item_table_func()
+assert(history_items[1].help_text and history_items[1].help_text:find("Import words", 1, true),
+    "History rows must expose native long-press help")
 
 -- Known/hidden suppression must invalidate an automatic hint even when the
 -- manual marker did not change.

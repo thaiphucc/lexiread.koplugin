@@ -60,8 +60,8 @@ local function fixture(cards, settings)
     end
     function store:cardCount() return #cards + 1 end
     function store:newCardsWaiting() return self.waiting or 0 end
-    function store:dueCards(_, _, max_new, limit, offset, order)
-        self.cards_args = { max_new = max_new, limit = limit, offset = offset, order = order }
+    function store:dueCards(_, day_start, max_new, limit, offset, order)
+        self.cards_args = { day_start = day_start, max_new = max_new, limit = limit, offset = offset, order = order }
         local page = {}
         local last = math.min(offset + limit, #cards)
         if max_new >= 0 then last = math.min(last, offset + max_new) end
@@ -211,7 +211,11 @@ do
     local session = Review.show(plugin)
     assert(store.count_args.max_new == -1, "No limit must reach the store")
     assert(store.cards_args.order == 2, "Review order must reach the store")
-    assert(store.count_args.day_start == store.cards_args.day_start or store.cards_args.day_start == nil)
+    assert(store.count_args.day_start == store.cards_args.day_start,
+        "The day-start value must reach both queries")
+    local expected_start = require("lexiread/schedule").startOfDay(os.time(), 4)
+    assert(math.abs(store.count_args.day_start - expected_start) < 2,
+        "A 4 AM setting must resolve to 4 AM, not the option index")
     session.list:onMenuSelect(session.list.item_table[1])
     local grade = shown.buttons_table[2][1]
     assert(grade.text == "Good", "Interval labels must be hideable")

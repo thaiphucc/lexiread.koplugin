@@ -245,12 +245,6 @@ function LexiRead:defaultReviewDictionary()
 end
 
 function LexiRead:reviewDictionary()
-    local source = self:hintDictionary()
-    if source and source ~= Hints.SOURCE then return source end
-    return self:defaultReviewDictionary()
-end
-
-function LexiRead:reviewDictionary()
     local override = self:setting("review_dictionary", "")
     if override ~= "" then
         local dictionary = self.dictionary or self.ui and self.ui.dictionary
@@ -893,7 +887,7 @@ function LexiRead:reviewDueCount()
 end
 
 function LexiRead:reviewStartOfDay(now)
-    return Schedule.startOfDay(now, self:setting("review_day_start", 0))
+    return Schedule.startOfDay(now, self:reviewSettings().day_start)
 end
 
 function LexiRead:newCardsWaiting()
@@ -1168,9 +1162,7 @@ function LexiRead:reviewSettingsMenu()
     local Help = require("lexiread/help")
     local menu = {}
     local function attach(item, row)
-        item.help_title = row.text
-        item.help_body = row.help_body
-        return item
+        return Help.attach(item, row.text, row.help_body)
     end
     local function choiceMenu(key)
         local rows = {}
@@ -1205,6 +1197,9 @@ function LexiRead:reviewSettingsMenu()
                 checked_func = function() return self:setting("review_dictionary", "") == name end,
                 callback = function() self:changeSetting("review_dictionary", name) end,
             }
+        end
+        for _, row in ipairs(rows) do
+            Help.attach(row, row.text, _("Use this dictionary for full review answers."))
         end
         return rows
     end
@@ -1255,8 +1250,7 @@ function LexiRead:reviewSettingsMenu()
                             }
                         end
                         item.text = entry.text
-                        item.help_title = entry.text
-                        item.help_body = entry.help_body
+                        Help.attach(item, entry.text, entry.help_body)
                         children[#children + 1] = item
                     end
                     return children
@@ -1268,6 +1262,7 @@ function LexiRead:reviewSettingsMenu()
 end
 
 function LexiRead:historyMenu(rows)
+    local Help = require("lexiread/help")
     local menu = {}
     for row_index, row in ipairs(rows) do
         local item
@@ -1291,8 +1286,7 @@ function LexiRead:historyMenu(rows)
             }
         end
         if item then
-            item.help_title = row.text
-            item.help_body = row.help_body
+            Help.attach(item, row.text, row.help_body)
             menu[#menu + 1] = item
         end
     end

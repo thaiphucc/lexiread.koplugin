@@ -20,9 +20,10 @@ Release **v0.7.2** for KOReader 2026.07.1.
   spacing for this book** to make space for hints. This is KOReader's native
   line spacing setting for the open book.
 - **Automatic hints.** LexiRead can help with useful words before you have
-  looked them up. W/S frequency, Longman Communication 9000, academic-word and
-  domain labels decide which words are worth showing. A small caret points
-  from a visible hint to its word. Tapping the gloss records a lookup.
+  looked them up. The bundled glossary supplies a 1-5 difficulty band for each
+  word; choose Rare words, Balanced, More words, or All levels. Technical,
+  academic, and subject terms are controlled as one category. Longman metadata
+  resolves word forms and those specialized labels, not the difficulty itself.
 - **A real dictionary behind every word.** Hold a word for the full entry from
   your installed dictionaries. The popup keeps LexiRead actions for marking a
   word known or opening its profile.

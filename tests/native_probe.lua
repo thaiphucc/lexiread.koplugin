@@ -404,7 +404,19 @@ local function run()
     assert(library.custom_title_bar.actions[1].text == "Search")
     assert(not library.is_enable_shortcut and library.item_table[1].text == WORD)
     screenshot("08-library")
-    library:onMenuHold(library.item_table[1])
+    local library_word = library.item_table[1]
+    library:onMenuHold(library_word)
+    assert(library_word.help_text and library_word.help_text:find("profile", 1, true),
+        "Holding a word must show contextual help")
+    local help_dialog = waitFor("library hold help", 5, function()
+        local top = UIManager:getTopmostVisibleWidget()
+        if top and top.buttons and top.title and top.title:find(library_word.help_title, 1, true) then
+            return top
+        end
+    end, visibleWidget)
+    assert(help_dialog)
+    UIManager:close(help_dialog)
+    library_word.hold_callback()
     timeline = widgetTitled("Lookups for " .. WORD, "history shortcut")
     local first_item = lookupItem(timeline, "LexiRead Test One")
     first_item:onLookupTap()
