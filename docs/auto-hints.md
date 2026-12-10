@@ -197,7 +197,7 @@ callbacks, and the full-hint database. Native probes cover automatic paint,
 tap counting, popup source, manual behavior, and no pre-lookup mark.
 
 Real-book tests scan every page of seven books, including the full target
-matrix. The full 54,665-entry hint DB is checked row-by-row, with a report of
+matrix. The bundled hint DB is checked row-by-row, with a report of
 labels, bands, provenance, gloss availability, and cold/warm lookups. Package
 checks compare the ZIP's database bytes with the source files.
 

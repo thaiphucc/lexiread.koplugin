@@ -4,13 +4,20 @@ LexiRead bundles a small offline hint glossary, not a full dictionary. Native di
 
 ## Bundled hint glossary
 
-`lexiread.koplugin/lexiread-hints.db` has 54,665 entries and is the default Word Wise source. It is resolved relative to the installed plugin module so it works after updates. It is stored and packaged as binary data, never line-ending normalized.
+`lexiread.koplugin/lexiread-hints.db` has 53,636 entries and is the default Word Wise source. LexiRead resolves the database relative to the installed plugin module. The package preserves the binary bytes.
 
 The baseline comes from the open `wordwise.koplugin` glossary builder: Open English WordNet 2024 lemmas, project-written short glosses, and build-time frequency bands. LexiRead batches 01 through 08 add 7,760 entries and make 216 repair decisions. Batch 04 repairs 19 circular definitions. Batch 05 adds 46 pilot entries. Batch 06 adds 7,708 catalog-expansion entries selected from Open English WordNet 2025, English Wiktionary via Kaikki, the preserved research lexicon, and original LexiRead paraphrases. Batch 07 repairs four manner-frame glosses; batch 08 repairs five act-of/condition-frame glosses. The runtime also rejects a circular gloss if one is present in a stale database. The 7,708 new hints have 7,408 at 1-40 characters and 300 at 41-50 characters, with none over 50; the hard validator cap remains 72 characters.
 
-The external Longman LDOCE6 catalog contains 52,747 public lexical entries plus 95,162 internal resources and 2 alternate-file FAQ pages. Longman is a local editorial reference for sense selection and ordering only. No Longman definition, example, audio, image, or entry text is copied into the plugin or the runtime DB. The public catalog has a terminal status for every exact entry: direct hints, merged runtime keys, catalog-only redirects, needs-runtime-support entries, and documented rejects. The catalog is a development artifact and is not packaged.
+The external Longman LDOCE6 catalog is a private development artifact used for sense selection and ordering. It records direct hints, merged runtime keys, catalog-only redirects, entries that need runtime support, and documented rejects. A wording audit of the original 54,665-entry build found 1,095 entries with exact or substantial contiguous overlap. The current database removes 1,029 of those entries and replaces the other 66 with attributable Open English WordNet 2025 glosses. The audit's private aggregate artifact records 352 canonical and 743 official overlapping entries, so the 53,636-entry total reconciles as 54,665 - 1,029. Longman source files and cached extracts stay local.
 
-No Kindle/Amazon/Merriam-Webster corpus is included. The personal-use Kindle converter is not the source of this file. Shorter Oxford is a style reference only; no commercial entry text is copied.
+Use an authorized local LDOCE6 extraction to audit a release candidate:
+
+```sh
+python tools/audit_hint_glossary.py dist/lexiread.koplugin.zip \
+  --longman-entries /path/to/private/entries.jsonl
+```
+
+The audit reports counts only and fails on any match at its thresholds. It checks exact wording for cited definitions, exact wording of four or more tokens for the same headword, and exact wording of six or more tokens across the extract. It also checks substantial contiguous overlap against cited or same-headword definitions. Each row is joined from `entry_provenance` to `entry_exact` by exact key and to `entries` by gloss, difficulty, and part of speech, so case-sensitive lookup identities stay distinct. Run the audit before publishing a revised glossary. The command above exits 0 with `{"canonical": {"scanned": 37032}, "official": {"scanned": 16604}}` on this build; the same command on the pre-audit database exits 1 with 1,095 flagged rows. The private extract and the aggregate per-entry findings stay out of Git. Anyone without the private extract can run the public SQLite and ZIP integrity checks.
 
 See [HINTS-LICENSE.md](../lexiread.koplugin/HINTS-LICENSE.md) and the preserved OEWN/Princeton/CC notices under `lexiread.koplugin/lexiread/reference-licenses/`. The notice distinguishes the fork's CC BY-SA 4.0 compilation/repairs from the base dictionary's less explicitly documented provenance.
 
@@ -40,11 +47,11 @@ python tools/fetch_dictionary.py --check  # verify the recorded source
 
 The archive and extracted dictionary live under the git-ignored `.lexiread-local/dicts/en-en/`. Do not add them to the plugin ZIP.
 
-Shorter Oxford was not used as a StarDict source. Longman LDOCE6 was used as a local editorial reference for the bundled hint catalog and as the source of the separate label-only automatic-hint index; no Longman definition, example, audio, image or entry text is copied or shipped. The native dictionary parser was tested against the open sources above.
+The native dictionary parser was tested against the sources listed above.
 
 ## Word labels
 
-`lexiread.koplugin/lexiread-word-labels.db` is the separate label index for automatic Word Wise hints. It contains L2, CEFR, and wordfreq bands plus OEWN aliases and topic evidence. It has no definitions, examples, audio, images or entry text. `entry_exact` preserves case-sensitive hint lookup keys, while `entry_provenance` records canonical/official origin.
+`lexiread.koplugin/lexiread-word-labels.db` is the separate label index for automatic Word Wise hints. It contains L2, CEFR, and wordfreq bands plus Open English WordNet aliases and topic evidence. In the hint glossary, `entry_exact` preserves case-sensitive lookup keys and `entry_provenance` records editorial origin and references.
 
 The build tool, pinned inputs, source hashes, and the NC-SA decision for L2 data are in [WORD-LABELS-PROVENANCE.md](../lexiread.koplugin/lexiread/reference-licenses/WORD-LABELS-PROVENANCE.md). The selection policy, density, interaction and fallback behavior are in [automatic hints](auto-hints.md). This index is not the bundled hint glossary and does not replace the native StarDict lookup.
 

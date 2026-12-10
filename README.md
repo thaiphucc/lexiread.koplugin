@@ -20,11 +20,13 @@ Release **v0.7.2** for KOReader 2026.07.1.
   spacing for this book** to make space for hints. This is KOReader's native
   line spacing setting for the open book.
 - **Automatic hints.** LexiRead can help with useful words before you have
-  looked them up. W/S frequency, Longman Communication 9000, academic-word and
-  domain labels decide which words are worth showing. A small caret points
+  looked them up. Independent L2, CEFR, word-frequency, and Open English
+  WordNet labels choose which words are worth showing. A small caret points
   from a visible hint to its word. Tapping the gloss records a lookup.
 - **A real dictionary behind every word.** Hold a word for the full entry from
-  your installed dictionaries. The popup keeps LexiRead actions for marking a
+  your installed dictionaries. For exact-case entries such as May, the popup
+  puts the corresponding bundled meaning first and keeps the dictionary
+  entries available. The popup keeps LexiRead actions for marking a
   word known or opening its profile.
 
 The built-in glossary works offline. You can instead use an installed English
@@ -134,10 +136,10 @@ polling.
 - Vocabulary, definitions, lookup history, FSRS state, review history, and
   settings are stored outside the plugin directory and are preserved during
   updates.
-- The bundled hint glossary has **37,349 short entries**. Automatic-hint
-  selection uses a separate label index of **32,968 Longman headwords** and
-  **83,294 forms**. It contains no Longman definitions, examples, audio, or
-  images.
+- The bundled hint glossary has **53,636 short entries**. Automatic-hint
+  selection uses a separate label index of **55,947 headwords** and
+  **88,992 forms**, built from L2, CEFR-J/Octanove, wordfreq, and Open English
+  WordNet. It contains no Longman definitions, examples, audio, or images.
 - If a word or gloss is missing or circular, LexiRead shows no hint rather than
   a definition that only repeats the word's own base form.
 - A hint is shown only when it fits on the page; the layout never truncates it.

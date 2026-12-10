@@ -57,9 +57,51 @@ for _, table_name in ipairs({ "entries", "entry_exact", "entry_provenance" }) do
     counts[table_name] = tonumber(values[1])
     stmt:close()
 end
-assert(counts.entries == 54665, "full hint DB must contain 54,665 entries")
+assert(counts.entries == 53636, "bundled hint DB must contain 53,636 entries")
 assert(counts.entry_exact == counts.entries, "entry_exact count mismatch")
 assert(counts.entry_provenance == counts.entries, "entry_provenance count mismatch")
+
+local function scalar(sql)
+    local stmt = assert(db:prepare(sql))
+    local row = {}
+    assert(stmt:step(row))
+    stmt:close()
+    return tonumber(row[1])
+end
+assert(scalar("SELECT count(*) FROM entry_provenance WHERE provenance='canonical' AND decision='canonical';") == 37032,
+    "canonical provenance count mismatch")
+assert(scalar("SELECT count(*) FROM entry_provenance WHERE provenance='official' AND decision='add';") == 16604,
+    "official addition count mismatch")
+assert(scalar("SELECT count(*) FROM entry_provenance WHERE decision='review';") == 0,
+    "review-only entries must stay outside the runtime")
+assert(scalar("SELECT count(*) FROM entry_provenance WHERE source_file LIKE 'english-wordnet-2025.zip/%';") == 66,
+    "expected 66 Open English WordNet 2025 replacements")
+assert(scalar("SELECT count(*) FROM entry_provenance WHERE source_refs LIKE '%oewn:2025:%';") == 66,
+    "expected 66 OEWN-attributed replacements")
+assert(scalar("SELECT count(*) FROM entry_provenance WHERE source_file LIKE 'english-wordnet-2025.zip/%' AND source_refs LIKE '%longman:%';") == 0,
+    "OEWN replacements must not retain Longman references")
+
+local oewn_rows = 0
+local oewn_stmt = assert(db:prepare(
+    "SELECT word,entry_key,pos,source_refs,source_file FROM entry_provenance"
+    .. " WHERE source_file LIKE 'english-wordnet-2025.zip/%';"))
+local oewn_values = {}
+while oewn_stmt:step(oewn_values) do
+    oewn_rows = oewn_rows + 1
+    local word, entry_key, pos, source_refs, source_file = unpack(oewn_values)
+    assert(entry_key == word, "OEWN replacement key mismatch: " .. tostring(word))
+    assert(source_refs:match('^%["oewn:2025:%d%d%d%d%d%d%d%d%-[a-z]+"%]$'),
+        "invalid OEWN reference: " .. tostring(word))
+    local expected_file = ({
+        noun = "english-wordnet-2025.zip/oewn2025/data.noun",
+        verb = "english-wordnet-2025.zip/oewn2025/data.verb",
+        adjective = "english-wordnet-2025.zip/oewn2025/data.adj",
+        adverb = "english-wordnet-2025.zip/oewn2025/data.adv",
+    })[pos]
+    assert(source_file == expected_file, "OEWN source POS mismatch: " .. tostring(word))
+end
+oewn_stmt:close()
+assert(oewn_rows == 66, "OEWN replacement row count mismatch")
 
 local columns = {}
 local info = assert(db:prepare("PRAGMA table_info(entry_provenance);"))
@@ -165,6 +207,10 @@ local report = {
     elapsed_seconds = os.clock() - started,
     errors = errors,
 }
+local report_dir = report_path:match("^(.*)[/\\][^/\\]+$")
+if report_dir and report_dir ~= "" then
+    os.execute('mkdir -p "' .. report_dir:gsub('"', '\\"') .. '"')
+end
 local output = assert(io.open(report_path, "wb"))
 output:write(json.encode(report))
 output:write("\n")
