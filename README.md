@@ -12,7 +12,7 @@ service.
 · [Get the latest stable release, v0.7.1](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.1).
 
 <p align="center">
-  <img src="docs/showcase/word-wise.png" alt="A page of Alice's Adventures in Wonderland with an underline below melancholy and the short gloss sad and gloomy" width="420">
+  <img src="docs/showcase/word-wise.png" alt="A page of On the Origin of Species with empirical underlined and a short definition above it" width="420">
 </p>
 
 ## Reasons to use LexiRead
@@ -49,10 +49,10 @@ the hint appearance and open **Word Wise → Definitions on page → Line spacin
 for this book** to adjust KOReader's native line spacing for the current book.
 
 <p align="center">
-  <img src="docs/showcase/auto-hint.png" alt="A short gloss eager to learn or know more appears above curious in Alice's Adventures in Wonderland" width="420">
+  <img src="docs/showcase/auto-hint.png" alt="Automatic hints for empirical and genera on a page of On the Origin of Species" width="420">
 </p>
 
-Every screenshot in this README shows *Alice's Adventures in Wonderland*
+Every screenshot in this README shows *On the Origin of Species*
 (Project Gutenberg) in KOReader on the desktop runtime.
 
 ## Keep the vocabulary you meet
@@ -87,7 +87,7 @@ explains review screens and settings. On classic Menu screens, existing hold
 actions stay available as explicit buttons.
 
 <p align="center">
-  <img src="docs/showcase/review.png" alt="A review answer for melancholy with a detailed dictionary definition and Again, Hard, Good and Easy buttons" width="320">
+  <img src="docs/showcase/review.png" alt="A review answer for empirical with a detailed dictionary definition and Again, Hard, Good and Easy buttons" width="320">
 </p>
 
 ## Check that it fits your reading

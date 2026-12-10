@@ -235,7 +235,8 @@ local function captureHistory(profile, word)
             and top.title:find("Lookups for", 1, true) then return top end
     end, visibleWidget)
     screenshot("04-real-history")
-    if timeline.onLeftButtonTap then timeline:onLeftButtonTap() end
+    assert(timeline.onClose, "Lookup history Back action missing")
+    timeline:onClose()
     return waitFor("word profile after history", 5, function()
         local top = UIManager:getTopmostVisibleWidget()
         if top and top.text_format == "html" and top.title == word then return top end
@@ -252,6 +253,11 @@ local function run()
     local plugin = assert(ui.lexiread, "ReaderUI did not load LexiRead")
     local overlay = assert(plugin.overlay, "LexiRead did not register the EPUB overlay")
     local store = plugin:database()
+    if os.getenv("LEXIREAD_REAL_BOOK_SHOWCASE") == "1" then
+        ui.font:onSetFontSize(24)
+        ui.font:onSetLineSpace(175)
+        coroutine.yield(0.5)
+    end
 
     if os.getenv("LEXIREAD_REAL_BOOK_AUTO_ONLY") == "1" then
         local auto_word = assert(os.getenv("LEXIREAD_REAL_BOOK_AUTO_WORD"))
@@ -299,6 +305,18 @@ local function run()
     end
     assert(popup.button_table:getButtonById("lexiread_lookups"), "Word profile button missing for " .. WORD)
     assert(plugin:getPopupWord(popup).key == WORD, "The popup used the dictionary headword as the profile key")
+    if os.getenv("LEXIREAD_REAL_BOOK_SHOWCASE") == "1" then
+        screenshot("02-real-book-tapped")
+        popup.button_table:getButtonById("lexiread_lookups"):onTapSelectButton()
+        local profile = UIManager:getTopmostVisibleWidget()
+        assert(profile and profile.title:lower() == WORD and profile.text_format == "html")
+        screenshot("03-real-book-profile")
+        profile = captureHistory(profile, WORD)
+        profile:onClose()
+        captureShowcase(ui, plugin, overlay, store)
+        logger.info("LEXIREAD REAL BOOK CHECK", "showcase surfaces")
+        return
+    end
     popup:onClose()
     ui.highlight:clear()
     UIManager:setDirty(ui.dialog, "ui")
@@ -309,6 +327,7 @@ local function run()
     screenshot("01-real-book-word-wise")
     local count = store:getWord(WORD).lookup_count
     local target = hint and center(hint.hint_box) or center(mark.word.boxes[1])
+    previous = ui.dictionary.dict_window
     UIManager:sendEvent(Event:new("Gesture", {
         ges = "tap", pos = target, time = UIManager:getTime(),
     }))
