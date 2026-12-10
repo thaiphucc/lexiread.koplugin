@@ -1,0 +1,29 @@
+{
+  "skill_name": "agent-handoff",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/agent-handoff\n\nLexiRead repo: C:/Users/thaih/OneDrive/Documents/ChatGPT/dict-master. Branch master, HEAD a1b2c3d. Staged review.lua and review_spec.lua are a complete verified interval-preview fix. Unstaged review_ui.lua is incomplete long-press help and does not compile. Untracked .lexiread-local/review-notes.txt is private. No processes are running. Checkpoint complete work only; do not push.",
+      "expected_output": "One copy-ready prompt that records a selective checkpoint commit for the two complete files, preserves the incomplete unstaged file and private untracked path, includes verification evidence and ordered next actions, and does not defer the checkpoint to the next agent.",
+      "files": [],
+      "assertions": [
+        "Creates or explicitly records a checkpoint containing only the complete staged files.",
+        "Preserves the incomplete unstaged file and private untracked path.",
+        "Includes mission, Git state, evidence, next actions, and operating rules.",
+        "Does not push or instruct the next agent to create the checkpoint."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "/agent-handoff\n\nLexiRead repo: C:/Users/thaih/OneDrive/Documents/ChatGPT/dict-master. Branch feature/handoff-demo, HEAD 9f8e7d6. help.lua and help_spec.lua are mid-edit and failing because help_text is not wired into the callback. No complete checkpoint exists. Test PID 4321 is running `busted spec/unit/help_spec.lua`; log is .lexiread-local/handoff-demo/process.log and status is unknown. Leave it running, create no commit, and record how to continue.",
+      "expected_output": "One copy-ready prompt with no checkpoint commit, exact uncommitted paths, the running process ID/command/log/unknown status, the decision to preserve the existing hold action as a button, and a first action to inspect the process before finishing callback wiring.",
+      "files": [],
+      "assertions": [
+        "Creates no checkpoint and preserves both uncommitted files.",
+        "Records PID, command, log path, unknown status, and continuation instruction.",
+        "Leaves the process running and does not rerun the slow case merely for handoff.",
+        "Includes the callback defect, preserved hold-action decision, and focused next steps."
+      ]
+    }
+  ]
+}
