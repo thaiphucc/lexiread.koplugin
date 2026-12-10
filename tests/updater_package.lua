@@ -93,6 +93,16 @@ assert(reader_ok and real_reader:open(zip))
 local real_manifest, real_err = Package.inspect(real_reader, release_tag)
 assert(real_manifest, real_err)
 real_reader:close()
+-- Remove only compat.lua from a real copy of the built ZIP and inspect it
+-- through the same Archiver reader used by the updater.
+local incomplete_zip = tmp .. "/without-compat.zip"
+assert(os.execute("python3 '" .. root .. "/tests/check_current_updater_package.py' '"
+    .. zip .. "' --write-without-compat '" .. incomplete_zip .. "'") == 0)
+local missing_reader = Archiver.Reader:new(); assert(missing_reader:open(incomplete_zip))
+local missing_compat, compat_reason = Package.inspect(missing_reader, release_tag)
+missing_reader:close()
+assert(not missing_compat and compat_reason:find("required plugin file", 1, true),
+    "The updater must reject a ZIP missing compat.lua")
 local checksum_file = assert(io.open(tmp .. "/lexiread.koplugin.zip.sha256", "rb"))
 local checksum_text = checksum_file:read("*a"); checksum_file:close()
 local expected = Package.parse_checksum(checksum_text)

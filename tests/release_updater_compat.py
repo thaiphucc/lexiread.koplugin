@@ -1,31 +1,41 @@
-"""Verify the candidate ZIP with the updater shipped in v0.7.3."""
+"""Verify the candidate ZIP with independently pinned published updaters."""
 import os
-import stat
 import subprocess
 import sys
 import tempfile
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from check_package_runtime_inventory import checked_entries, zip_entry_kind
+
 git = os.environ.get("LEXIREAD_GIT", "git")
 archive = Path(sys.argv[1])
-expected_commit = "0ccc074b15d01125dca82e0f065cb88297e1e35b"
+compat_tag = os.environ.get("LEXIREAD_COMPAT_TAG", "v0.7.3")
+published_commits = {
+    "v0.7.3": "0ccc074b15d01125dca82e0f065cb88297e1e35b",
+    "v0.7.4": "93a32780208b09e27c78a729e5e12facc4ecee49",
+}
+if compat_tag not in published_commits:
+    raise SystemExit(f"Unsupported published updater tag: {compat_tag}")
 actual_commit = subprocess.check_output(
-    [git, "rev-parse", "v0.7.3^{}"], text=True
+    [git, "rev-parse", f"{compat_tag}^{{}}"], text=True, stdin=subprocess.DEVNULL
 ).strip()
-if actual_commit != expected_commit:
-    raise SystemExit("v0.7.3 tag does not match the published updater")
+if actual_commit != published_commits[compat_tag]:
+    raise SystemExit(f"{compat_tag} tag does not match the published updater")
 source = subprocess.check_output(
-    [git, "show", "v0.7.3:lexiread.koplugin/lexiread/update/package.lua"],
+    [git, "show", f"{compat_tag}:lexiread.koplugin/lexiread/update/package.lua"],
+    stdin=subprocess.DEVNULL,
 )
-with zipfile.ZipFile(archive) as bundle:
-    entries = bundle.infolist()
+with zipfile.ZipFile(archive) as bundle, archive.open("rb") as stream:
+    entries = checked_entries(bundle, stream)
     meta = bundle.read("lexiread.koplugin/_meta.lua")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "package.lua").write_bytes(source)
         (root / "version.lua").write_bytes(subprocess.check_output(
-            [git, "show", "v0.7.3:lexiread.koplugin/lexiread/version.lua"],
+            [git, "show", f"{compat_tag}:lexiread.koplugin/lexiread/version.lua"],
+            stdin=subprocess.DEVNULL,
         ))
         (root / "meta").write_bytes(meta)
         # File names are handed to Lua as individual arguments, without shell evaluation.
@@ -61,14 +71,10 @@ end
 local missing, missing_reason = Package.inspect(reader(), arg[3])
 assert(not missing and missing_reason:find("required plugin file", 1, true),
     "Historical updater accepted an archive missing words.lua")
-print("v0.7.3 updater accepts candidate and rejects a missing required file")
+print("Pinned published updater accepts candidate and rejects a missing required file")
 """, encoding="utf-8")
         def archive_entry(info):
-            mode = info.external_attr >> 16
-            kind = "directory" if info.is_dir() else "file"
-            if mode and stat.S_IFMT(mode) and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
-                kind = "unsupported"
-            return info.filename, kind
+            return info.filename, zip_entry_kind(info)
 
         indexed = [archive_entry(entry) for entry in entries]
         names = [item for entry in indexed for item in entry]
@@ -76,5 +82,5 @@ print("v0.7.3 updater accepts candidate and rejects a missing required file")
         version = re.search(rb'version\s*=\s*"([^"]+)"', meta).group(1).decode()
         subprocess.run(
             [os.environ.get("LEXIREAD_LUA", "lua5.1"), str(script), str(root / "package.lua"), str(root / "meta"), version, str(root / "version.lua"), *names],
-            check=True,
+            check=True, stdin=subprocess.DEVNULL,
         )

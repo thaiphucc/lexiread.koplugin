@@ -35,9 +35,13 @@ jobs:
           python3 -m py_compile tools/*.py tests/*.py
       - name: Verify the installable ZIP
         run: |
+          python3 -m unittest discover -s tests -p 'test_package_runtime_inventory.py' -v
           python3 tools/package.py
           python3 -m zipfile -t dist/lexiread.koplugin.zip
+          python3 tools/check_package_runtime_inventory.py dist/lexiread.koplugin.zip
+          python3 tests/check_current_updater_package.py dist/lexiread.koplugin.zip
           python3 tests/release_updater_compat.py dist/lexiread.koplugin.zip
+          LEXIREAD_COMPAT_TAG=v0.7.4 python3 tests/release_updater_compat.py dist/lexiread.koplugin.zip
           python3 - <<'PY2'
           import re
           import sqlite3
@@ -47,7 +51,6 @@ jobs:
           source = Path("lexiread.koplugin/lexiread/update/package.lua").read_text()
           block = re.search(r"Package\.REQUIRED = \{(.*?)\n\}", source, re.S).group(1)
           required = re.findall(r'"([^"]+)"', block)
-          assert len(required) == 18, required
           assert "lexiread.koplugin/lexiread/words.lua" in required, required
           with zipfile.ZipFile("dist/lexiread.koplugin.zip") as z:
               names = set(z.namelist())
@@ -103,7 +106,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends lua5.1
           python3 tools/package.py --tag "$GITHUB_REF_NAME"
+          python3 tools/check_package_runtime_inventory.py dist/lexiread.koplugin.zip
+          python3 tests/check_current_updater_package.py dist/lexiread.koplugin.zip
           python3 tests/release_updater_compat.py dist/lexiread.koplugin.zip
+          LEXIREAD_COMPAT_TAG=v0.7.4 python3 tests/release_updater_compat.py dist/lexiread.koplugin.zip
           sha256sum dist/lexiread.koplugin.zip > dist/lexiread.koplugin.zip.sha256
           sha256sum --check dist/lexiread.koplugin.zip.sha256
           python3 tools/release_channel.py --tag "$GITHUB_REF_NAME" --draft
