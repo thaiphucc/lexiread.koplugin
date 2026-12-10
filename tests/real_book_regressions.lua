@@ -1,14 +1,16 @@
 -- Run as a KOReader user patch. Set LEXIREAD_REAL_BOOK_MODE=regression.
 --
--- Native real-book regressions for two issues that deterministic fixtures
--- cannot cover end to end:
+-- Native real-book regressions for issues that deterministic fixtures cannot
+-- cover end to end:
 --
 -- * Alice: exact surface "May" in "as this is May" must request the month
 --   gloss, paint that gloss, and keep lowercase "may" independent.
+-- * Alice: in the visible curly contraction "won’t", automatic hints must
+--   not attach to native token fragments. A whole-form hint is valid.
 -- * Sherlock: with Auto Hints off, exact phrase "right angle" must be
 --   requested, painted as a manual phrase, and counted once when tapped.
 --
--- The caller supplies the real EPUB, the shared en-en StarDict, and the
+-- The caller supplies the real EPUB, the shared en-en StarDict, and a
 -- disposable profile. Screenshots and a JSON report are written to
 -- LEXIREAD_REAL_BOOK_OUTPUT.
 if os.getenv("LEXIREAD_REAL_BOOK_MODE") ~= "regression" then return end
@@ -47,7 +49,7 @@ end
 
 local MONTH_MAY = "the month between April and June"
 local RIGHT_ANGLE_HINT = "an angle of 90 degrees"
-
+local SAVAGE_HINT = "fiercely violent"
 
 local function exactOccurrence(word, context)
     -- D.findTargets lowercases its comparison, so it cannot represent a
@@ -142,7 +144,7 @@ local function screenshotPath(name)
     return D.screenshot_dir .. "/" .. name .. ".png"
 end
 
-local function runAlice()
+local function runAliceMay()
     -- Seed the ordinary lowercase word as known/hidden first. Requesting the
     -- capitalized month must not revive or otherwise mutate that row.
     D.refreshStore()
@@ -244,6 +246,244 @@ local function runAlice()
             lookup_count = lower.lookup_count,
         },
     }
+end
+
+local function nativeKey(text)
+    return (text or ""):lower():gsub("’", "'")
+end
+
+local function lookupCount(word)
+    local row = storeWord(word)
+    return row and row.lookup_count or 0
+end
+
+local function overlaps(document, first, last, start, finish)
+    return document:compareXPointers(first, finish) == 1
+        and document:compareXPointers(start, last) == 1
+end
+
+local function exactSpan(document, start, finish, expected_start, expected_finish)
+    return document:compareXPointers(start, expected_start) == 0
+        and document:compareXPointers(finish, expected_finish) == 0
+end
+
+local function contractionOccurrence()
+    -- Locate the control in the native index, then derive the contraction
+    -- from actual selected text between native endpoints. CRE word boundaries
+    -- skip punctuation, so concatenating scanner tokens cannot prove "won’t".
+    local document = assert(D.ui.document)
+    local control = exactOccurrence("savage", "won’t she be savage")
+    local previous = {}
+    local cursor = control.hit.start
+    for _ = 1, 4 do
+        local start = document:getPrevVisibleWordStart(cursor)
+        assert(start and start ~= "", "Native contraction context is missing")
+        local finish = document:getNextVisibleWordEnd(start)
+        assert(finish and document:compareXPointers(start, finish) == 1,
+            "Could not read native contraction context")
+        previous[#previous + 1] = { start = start, finish = finish }
+        cursor = start
+    end
+    assert((document:getTextFromXPointers(previous[1].start, previous[1].finish, false) or "") == "be"
+        and (document:getTextFromXPointers(previous[2].start, previous[2].finish, false) or "") == "she",
+        "Native contraction is not immediately before 'she be savage'")
+
+    -- previous[3] is the final native token of the contraction: the whole
+    -- token for a whole-form contraction, or the suffix for a split one.
+    local finish = previous[3].finish
+    local start
+    for index = 3, #previous do
+        local text = document:getTextFromXPointers(previous[index].start, finish, false)
+        if nativeKey(text):gsub("%s+$", "") == "won't" then
+            start = previous[index].start
+            break
+        end
+    end
+    assert(start, "Visible native contraction is not won’t")
+
+    D.last_hit = { start = start, ["end"] = finish }
+    local _, page = D.gotoTarget(D.last_hit)
+    D.flush()
+    assert(page == control.page, "Navigation did not reach the contraction page")
+    local boxes = assert(document:getScreenBoxesFromPositions(start, finish, true),
+        "Contraction has no visible boxes on the painted page")
+    assert(boxes[1], "Contraction has no visible box on the painted page")
+    local text = document:getTextFromXPointers(start, finish, false)
+    assert(nativeKey(text):gsub("%s+$", "") == "won't",
+        "Native contraction span does not contain its apostrophe: " .. tostring(text))
+
+    return {
+        document = document,
+        start = start,
+        finish = finish,
+        text = text,
+        control_start = control.hit.start,
+        control_finish = control.hit["end"],
+        page = page,
+    }
+end
+
+local function fragmentsFor(occurrence)
+    -- Collect native scanner tokens overlapping the verified span. This
+    -- covers whole-token, split-letter, and split-suffix CRE boundaries.
+    local document = occurrence.document
+    local fragments = {}
+    local start = occurrence.start
+    for _ = 1, 8 do
+        local finish = document:getNextVisibleWordEnd(start)
+        assert(finish and document:compareXPointers(start, finish) == 1,
+            "Could not read native contraction fragment")
+        if document:compareXPointers(start, occurrence.finish) == 1 then
+            fragments[#fragments + 1] = {
+                start = start, finish = finish,
+                text = document:getTextFromXPointers(start, finish, false),
+            }
+        end
+        if document:compareXPointers(finish, occurrence.finish) ~= 1 then break end
+        start = document:getNextVisibleWordStart(start)
+        assert(start and start ~= "", "Native contraction fragments are incomplete")
+    end
+    assert(#fragments > 0, "No native fragment found for the contraction")
+    return fragments
+end
+
+local function automaticCandidates(occurrence)
+    -- Scan the actual painted page before ranking, spacing, geometry, or
+    -- paint. A fragment must not be an automatic candidate even if a later
+    -- placement rule would hide it.
+    local document = occurrence.document
+    local page = document:getCurrentPage(true)
+    local first = document:getPageXPointer(page)
+    local last
+    if page < document:getPageCount(true) then
+        last = document:getPageXPointer(page + 1)
+    end
+    local _, automatic = D.overlay:scan(first, last,
+        D.ui.view.visible_area.w, D.ui.view.visible_area.h)
+    D.plugin:refreshOverlay(true)
+    D.flush()
+    return automatic
+end
+
+local function fragmentOverlap(occurrence, fragments, first, last)
+    -- A future automatic hint covering the whole contraction is valid.
+    if exactSpan(occurrence.document, first, last, occurrence.start, occurrence.finish) then
+        return false
+    end
+    for _, fragment in ipairs(fragments) do
+        if overlaps(occurrence.document, first, last, fragment.start, fragment.finish) then
+            return true
+        end
+    end
+    return false
+end
+
+local function assertNoFragmentCandidates(occurrence, fragments, automatic)
+    local found = {}
+    for _, item in ipairs(automatic) do
+        assert(item.pos0 and item.pos1, "Automatic candidate lost native geometry")
+        assert(not fragmentOverlap(occurrence, fragments, item.pos0, item.pos1),
+            "Automatic candidate attached to contraction fragment: "
+            .. tostring(item.text) .. " / " .. tostring(item.key))
+        found[#found + 1] = {
+            key = item.key, text = item.text, order = item.order,
+        }
+    end
+    return found
+end
+
+local function assertNoFragmentPaint(occurrence, fragments)
+    local painted = {}
+    for _, item in ipairs(D.overlay.rendered or {}) do
+        if item.auto then
+            local word = item.word or {}
+            assert(word.pos0 and word.pos1,
+                "Automatic painted item lost native geometry")
+            assert(not fragmentOverlap(occurrence, fragments, word.pos0, word.pos1),
+                "Painted automatic hint attached to contraction fragment: "
+                .. tostring(word.text) .. " / " .. tostring(item.hint_text))
+            painted[#painted + 1] = {
+                key = word.key, text = word.text, hint = item.hint_text,
+            }
+        end
+    end
+    return painted
+end
+
+local function assertLegitimateControl(occurrence, automatic)
+    -- A valid whole-form hint can consume same-line spacing and suppress the
+    -- adjacent paint. Assert the native automatic candidate and its resolved
+    -- gloss instead of depending on that layout race.
+    for _, item in ipairs(automatic) do
+        if exactSpan(occurrence.document, item.pos0, item.pos1,
+            occurrence.control_start, occurrence.control_finish) then
+            assert(item.key == "savage" and item.text == "savage",
+                "Adjacent automatic control surface is wrong")
+            local hint = D.plugin.auto_hints.hint(item.key, item.auto.canonical, item.text)
+            assert(hint == SAVAGE_HINT,
+                "Adjacent automatic control lost its gloss: " .. tostring(hint))
+            return { key = item.key, text = item.text, hint = hint }
+        end
+    end
+    error("Adjacent legitimate word is not an automatic candidate: savage")
+end
+
+local function assertLookupCounts(before)
+    for word, count in pairs(before) do
+        assert(lookupCount(word) == count,
+            "Painting the contraction changed its lookup count: " .. word)
+    end
+end
+
+local function runAliceContraction()
+    D.refreshStore()
+    -- Capture counts before navigating to and painting the contraction page.
+    local before = {
+        ["won't"] = lookupCount("won't"),
+        won = lookupCount("won"),
+        t = lookupCount("t"),
+        ["'t"] = lookupCount("'t"),
+        savage = lookupCount("savage"),
+    }
+    D.plugin:changeSetting("auto_hints", 1)
+    D.plugin:changeSetting("auto_hint_include_specialist", 1)
+    D.plugin:refreshOverlay(true)
+    D.flush()
+
+    local occurrence = contractionOccurrence()
+    local fragments = fragmentsFor(occurrence)
+    local automatic = automaticCandidates(occurrence)
+    local candidates = assertNoFragmentCandidates(occurrence, fragments, automatic)
+    local control = assertLegitimateControl(occurrence, automatic)
+    local painted = assertNoFragmentPaint(occurrence, fragments)
+    assertLookupCounts(before)
+
+    D.screenshot("alice-contraction-no-fragment-hint")
+    logger.info("LEXIREAD REGRESSION ALICE CONTRACTION", occurrence.text,
+        "control", control.hint, "automatic", #automatic,
+        "fragments", #fragments)
+
+    return {
+        case = "alice-curly-contraction",
+        occurrence = "won’t she be savage",
+        contraction = occurrence.text,
+        native_page = occurrence.page,
+        assertion = "no automatic candidate or paint attached to this occurrence's native fragments",
+        whole_contraction_hint_allowed = true,
+        native_fragments = fragments,
+        automatic_candidates = candidates,
+        painted_automatic = painted,
+        adjacent_control = control,
+        lookup_counts = before,
+        screenshot = screenshotPath("alice-contraction-no-fragment-hint"),
+    }
+end
+
+local function runAlice()
+    local may = runAliceMay()
+    local contraction = runAliceContraction()
+    contraction.may_case = may
+    return contraction
 end
 
 local function runSherlock()

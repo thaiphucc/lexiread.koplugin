@@ -22,6 +22,18 @@ for _, word in ipairs({ "conundrum", "insulate", "insulated", "obstinate", "refu
         word .. " must have a short definition")
 end
 
+local easier = assert(row("paparazzi"))
+assert(easier.canonical == "paparazzo" and easier.band == 3,
+    "Alias must expose its own surface band")
+assert(not AutoHints.classify(easier, { min_band = 5, include_specialist = 1 }),
+    "An easier alias must be filtered at Advanced despite a harder canonical entry")
+
+local harder = assert(row("angles"))
+assert(harder.canonical == "angle" and harder.band == 5,
+    "Alias must expose its own harder surface band")
+assert(AutoHints.classify(harder, { min_band = 5, include_specialist = 1 }),
+    "A difficult alias must remain eligible despite an easier canonical entry")
+
 for _, word in ipairs({ "bang", "evolution", "briefly", "proof", "formula", "emotional", "core" }) do
     local value = assert(row(word), "Missing label for " .. word)
     assert(not AutoHints.classify(value, { min_band = 5, include_specialist = 1 }),

@@ -30,13 +30,14 @@ function Overlay:resetLayout()
 end
 
 function Overlay:refreshPhrases()
-    local phrases = {}
+    local phrases, phrase_words = {}, {}
     for key, value in pairs(self.eligible) do
         if key:find(" ", 1, true) then
             local hint = self.hint_position and type(value) == "string" and Words.clean(value)
             if self.style or (hint and hint ~= "" and #hint <= MAX_HINT_BYTES) then
                 local node = phrases
                 for token in key:gmatch("%S+") do
+                    phrase_words[token:lower()] = true
                     node[token] = node[token] or {}
                     node = node[token]
                 end
@@ -45,16 +46,18 @@ function Overlay:refreshPhrases()
         end
     end
     self.phrases = next(phrases) and phrases or nil
+    self.phrase_words = next(phrase_words) and phrase_words or nil
     self:resetLayout()
 end
 
 -- Appearance provides a native font alias, a preferred nominal size and
 -- a visual style (caret or plain). Unset values keep the default rendering.
-function Overlay:configure(enabled, style, eligible, hint_position, automatic, hint_gap, appearance)
+function Overlay:configure(enabled, style, eligible, hint_position, automatic, hint_gap, appearance, requested)
     appearance = appearance or {}
     self.enabled = enabled
     self.style = style
     self.eligible = eligible
+    self.requested = requested or {}
     self.hint_position = hint_position
     self.hint_gap = (hint_gap or 1) * self.thickness
     self.hint_caret = appearance.style ~= "plain"
@@ -120,16 +123,28 @@ end
 
 local function longestPhrase(phrases, tokens, index)
     local node = phrases[tokens[index].key:lower()]
-    local key, end_index
+    local key, end_index, base_ending
     for next_index = index + 1, #tokens do
         local token = tokens[next_index]
         if not node or not token.joined then break end
+        local alternate = token.base_key and node[token.base_key:lower()]
+        if alternate and alternate[PHRASE_KEY] then
+            key, end_index, base_ending = alternate[PHRASE_KEY], next_index, true
+        end
         node = node[token.key:lower()]
         if not node then break end
-        if node[PHRASE_KEY] then key, end_index = node[PHRASE_KEY], next_index end
+        if node[PHRASE_KEY] then key, end_index, base_ending = node[PHRASE_KEY], next_index, false end
     end
-    return key, end_index
+    return key, end_index, base_ending
 end
+
+local contraction_suffixes = { t = true, s = true, d = true, m = true, re = true, ve = true, ll = true }
+
+local function contractionSuffix(text, start)
+    local boundary = text:find("[^A-Za-z]", start) or (#text + 1)
+    return contraction_suffixes[text:sub(start, boundary - 1):lower()]
+end
+
 
 function Overlay:scan(first, last, width, height)
     local document = self.document
@@ -171,16 +186,105 @@ function Overlay:scan(first, last, width, height)
     end
 
     local node = {}
-    local scanned = 0
+    local scanned, first_visible = 0, true
     local start = document:getPrevVisibleWordStart(first) or first
     for order = 1, MAX_WORDS_SCANNED do
+        if scanned >= MAX_WORDS_SCANNED then break end
         if not start or (last and document:compareXPointers(start, last) ~= 1) then break end
         local finish = document:getNextVisibleWordEnd(start)
         if not finish or document:compareXPointers(start, finish) ~= 1 then break end
         scanned = scanned + 1
         if document:compareXPointers(first, finish) == 1 then
             local text, first_byte, end_byte = wordText(document, start, finish, node)
+            local token_start = start
+            local base_text, base_finish, base_end
+            -- CRE may return each side of an apostrophe as a separate word.
+            -- Keep the native endpoints, but resolve the orthographic word.
+            local boundary_byte = end_byte and node.text:byte(end_byte)
+            local opening_quote = (boundary_byte == 39 or boundary_byte == 226)
+                and first_byte and first_byte > 1
+                and (node.text:sub(first_byte - 1, first_byte - 1) == "'"
+                    or (first_byte > 3 and node.text:sub(first_byte - 3, first_byte - 1) == "‘"))
+            while text and end_byte and scanned < MAX_WORDS_SCANNED do
+                local separator_byte = node.text:byte(end_byte)
+                local separator
+                if separator_byte == 39 then
+                    separator = "'"
+                elseif separator_byte == 226 and node.text:sub(end_byte, end_byte + 2) == "’" then
+                    separator = "’"
+                else
+                    break
+                end
+                local next_start = document:getNextVisibleWordStart(start)
+                if not next_start then break end
+                if next_start:match("^(.*)%.%d+$") ~= node.path then break end
+                local end_char = finish:match("%.(%d+)$")
+                local next_char = next_start:match("%.(%d+)$")
+                if not end_char or tonumber(next_char) ~= tonumber(end_char) + 1 then break end
+                local following = node.text:byte(end_byte + #separator)
+                if not following or not ((following >= 65 and following <= 90)
+                    or (following >= 97 and following <= 122)) then break end
+                if not contractionSuffix(node.text, end_byte + #separator) then
+                    local boundary = node.text:find("[^A-Za-z]", end_byte + #separator) or (#node.text + 1)
+                    local combined_key = Words.key(node.text:sub(first_byte, boundary - 1))
+                    if not self.eligible[combined_key]
+                        and not (self.phrase_words and self.phrase_words[combined_key]) then break end
+                    if opening_quote and node.text:sub(boundary, boundary + #separator - 1) ~= separator then break end
+                end
+                local next_finish = document:getNextVisibleWordEnd(next_start)
+                if not next_finish or document:compareXPointers(next_start, next_finish) ~= 1 then break end
+                local suffix_end = node.text:find("[^A-Za-z]", end_byte + #separator) or (#node.text + 1)
+                local finish_char = next_finish:match("%.(%d+)$")
+                if tonumber(finish_char) ~= tonumber(next_char) + suffix_end - end_byte - #separator then break end
+                local next_text, next_byte, next_end = wordText(document, next_start, next_finish, node)
+                if not next_text or next_byte ~= end_byte + #separator then break end
+                base_text, base_finish, base_end = text, finish, end_byte
+                text = node.text:sub(first_byte, next_end - 1)
+                finish, end_byte, start = next_finish, next_end, next_start
+                scanned = scanned + 1
+            end
             local key = Words.key(text)
+            local reconstructed_end = end_byte
+            local crosses_page = base_text and last and document:compareXPointers(last, finish) == 1
+            local base_key = base_text and key:match("'s$") and Words.key(base_text)
+            if base_key and not tokens and not self.requested[key] then
+                text, finish, end_byte, key = base_text, base_finish, base_end, base_key
+            end
+            if crosses_page then
+                if base_key and document:compareXPointers(last, base_finish) ~= 1 then
+                    key, text, finish, end_byte = base_key, base_text, base_finish, base_end
+                else
+                    key = ""
+                end
+            end
+            if scanned >= MAX_WORDS_SCANNED and reconstructed_end then
+                local separator_size = node.text:byte(reconstructed_end) == 39 and 1
+                    or (node.text:sub(reconstructed_end, reconstructed_end + 2) == "’" and 3)
+                local following = separator_size and node.text:byte(reconstructed_end + separator_size)
+                if following and ((following >= 65 and following <= 90)
+                    or (following >= 97 and following <= 122))
+                    and contractionSuffix(node.text, reconstructed_end + separator_size) then
+                    local suffix_start = document:getNextVisibleWordStart(start)
+                    local suffix_finish = suffix_start and document:getNextVisibleWordEnd(suffix_start)
+                    local start_char = suffix_start and suffix_start:match("%.(%d+)$")
+                    local finish_char = suffix_finish and suffix_finish:match("%.(%d+)$")
+                    local suffix = node.text:match("([A-Za-z]+)", reconstructed_end + separator_size)
+                    if suffix and suffix:lower() ~= "s" and start_char and finish_char
+                        and tonumber(finish_char) - tonumber(start_char) == #suffix then key = "" end
+                end
+            end
+            -- A page can start inside a contraction whose first part is on
+            -- the preceding page. Never resolve the remaining fragment alone.
+            local continuation
+            if first_visible and first_byte and first_byte > 2 then
+                if node.text:sub(first_byte - 1, first_byte - 1) == "'" then
+                    continuation = node.text:sub(first_byte - 2, first_byte - 2):match("[%w_]")
+                elseif first_byte > 4 and node.text:sub(first_byte - 3, first_byte - 1) == "’" then
+                    continuation = node.text:sub(first_byte - 4, first_byte - 4):match("[%w_]")
+                end
+            end
+            if continuation and contraction_suffixes[key] then key = "" end
+            first_visible = false
             if tokens then
                 local previous = tokens[#tokens]
                 -- The word scanner can step over punctuation and into another paragraph.
@@ -189,12 +293,16 @@ function Overlay:scan(first, last, width, height)
                     and previous.end_byte < first_byte
                     and Words.clean(node.text:sub(previous.end_byte, first_byte - 1)) == ""
                 tokens[#tokens + 1] = {
-                    key = key, text = text, start = start, finish = finish, order = order,
+                    key = key, text = text, start = token_start, finish = finish, order = order,
                     path = node.path, node_text = node.text,
                     first_byte = first_byte, end_byte = end_byte, joined = joined,
+                    base_key = (key ~= "" or (crosses_page and base_finish
+                        and document:compareXPointers(last, base_finish) ~= 1)) and base_key or nil,
+                    base_text = base_text,
+                    base_finish = base_finish, base_end = base_end,
                 }
             else
-                addCandidate(key, text, start, finish, order)
+                addCandidate(key, text, token_start, finish, order)
             end
         end
         local next_start = document:getNextVisibleWordStart(start)
@@ -205,13 +313,19 @@ function Overlay:scan(first, last, width, height)
         local index = 1
         while index <= #tokens do
             local token = tokens[index]
-            local key, end_index = longestPhrase(self.phrases, tokens, index)
+            local key, end_index, base_ending = longestPhrase(self.phrases, tokens, index)
             if key then
                 local ending = tokens[end_index]
-                local text = token.node_text:sub(token.first_byte, ending.end_byte - 1)
-                addCandidate(key, text, token.start, ending.finish, token.order, true)
+                local ending_byte = base_ending and ending.base_end or ending.end_byte
+                local ending_finish = base_ending and ending.base_finish or ending.finish
+                local text = token.node_text:sub(token.first_byte, ending_byte - 1)
+                addCandidate(key, text, token.start, ending_finish, token.order, true)
             else
-                addCandidate(token.key, token.text, token.start, token.finish, token.order)
+                local key, text, finish = token.key, token.text, token.finish
+                if key ~= "" and token.base_key and not self.requested[key] then
+                    key, text, finish = token.base_key, token.base_text, token.base_finish
+                end
+                addCandidate(key, text, token.start, finish, token.order)
             end
             index = (end_index or index) + 1
         end

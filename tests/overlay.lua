@@ -373,12 +373,15 @@ local function phraseFixture(texts)
         local paragraph, offset = xp:match("p%[(%d+)%]/text%(%)%.(%d+)$")
         return tonumber(paragraph), tonumber(offset)
     end
+    local function characters(value)
+        return #(value:gsub("[\128-\191]", ""))
+    end
     for paragraph, value in ipairs(texts) do
         for first, _, finish in value:gmatch("()(%a+)()") do
-            local start = pointer(paragraph, first - 1)
+            local start = pointer(paragraph, characters(value:sub(1, first - 1)))
             starts[#starts + 1] = start
             -- The native word scanner skips punctuation between words.
-            finishes[start] = pointer(paragraph, finish - 1)
+            finishes[start] = pointer(paragraph, characters(value:sub(1, finish - 1)))
         end
     end
     local next_word = {}
@@ -390,7 +393,7 @@ local function phraseFixture(texts)
         if a_offset == b_offset then return 0 end
         return a_offset < b_offset and 1 or -1
     end
-    doc.getPageXPointer = function(_, page) return page == 1 and starts[1] or pointer(2, #texts[2]) end
+    doc.getPageXPointer = function(_, page) return page == 1 and starts[1] or pointer(2, characters(texts[2])) end
     doc.getNextVisibleWordStart = function(_, start) return next_word[start] end
     doc.getNextVisibleWordEnd = function(_, start) return finishes[start] end
     doc.getTextFromXPointer = function(_, xp) return texts[position(xp)] end
@@ -401,6 +404,163 @@ local function phraseFixture(texts)
         return { { x = 38, y = 36, w = 76, h = 24 } }
     end
     return overlay, doc, starts, finishes
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "don't we’re haven’t 'quoted' t", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(automatic[1].key == "don't" and automatic[1].text == "don't",
+        "A contraction must be resolved as a whole, not as don and t")
+    assert(automatic[2].key == "we're" and automatic[2].text == "we’re",
+        "Curly-apostrophe contractions must not produce re")
+    assert(automatic[3].key == "haven't",
+        "A contraction must not become a hint for its unrelated prefix")
+    assert(automatic[4].key == "quoted" and automatic[5].key == "t",
+        "Quoted words and standalone letters must remain independent")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "don't continue", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return key == "t" and { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[2], doc:getPageXPointer(2), 150, 110)
+    assert(#automatic == 0, "A page starting at the contraction suffix must not hint the letter t")
+end
+
+
+do
+    local overlay, doc, starts = phraseFixture({ "‘don’t’ continue", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(automatic[1].key == "don't" and automatic[2].key == "continue",
+        "A quoted contraction must remain one word")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "‘don’t go’", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(automatic[1].key == "don't" and automatic[2].key == "go",
+        "A contraction within a multiword quotation must remain one word")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "‘savage’and ‘later’", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(automatic[1].key == "savage" and automatic[2].key == "and"
+        and automatic[3].key == "later", "Closing quotes must not merge adjacent words")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "‘very savage’and later", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(automatic[1].key == "very" and automatic[2].key == "savage"
+        and automatic[3].key == "and", "Multiword closing quotes must preserve adjacent words")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "‘savage’T-shirt", "end" })
+    local original_end = doc.getNextVisibleWordEnd
+    doc.getNextVisibleWordEnd = function(self, start)
+        if start == starts[2] then return "/body/p[1]/text().14" end
+        return original_end(self, start)
+    end
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(automatic[1].key == "savage", "A hyphenated word after a closing quote must stay separate")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "Flannery O’Connor’s novel", "end" })
+    overlay:configure(true, "solid", { ["flannery o'connor"] = "writer" }, "above")
+    local manual = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#manual == 1 and manual[1].key == "flannery o'connor",
+        "A final possessive suffix must retain the full preceding name")
+end
+do
+    local overlay, doc, starts = phraseFixture({ "don't continue", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return (key == "don" or key == "t") and { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], starts[2], 150, 110)
+    assert(#automatic == 0, "A page ending inside a contraction must not hint its prefix")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "said 'quoted' end", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return key == "quoted" and { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[2], doc:getPageXPointer(2), 150, 110)
+    assert(#automatic == 1 and automatic[1].key == "quoted",
+        "A quote after a nonbreaking space must not suppress a real word")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "chemist's notes", "end" })
+    overlay:configure(true, "solid", { chemist = "person", ["chemist's"] = "shop" },
+        "above", nil, nil, nil, { chemist = true })
+    local manual = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#manual == 1 and manual[1].key == "chemist",
+        "A requested base must beat a threshold-qualified possessive")
+    overlay:configure(true, "solid", { chemist = "person", ["chemist's"] = "shop" },
+        "above", nil, nil, nil, { ["chemist's"] = true })
+    manual = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#manual == 1 and manual[1].key == "chemist's",
+        "An explicitly requested whole possessive must remain available")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "chemist's shop", "end" })
+    overlay:configure(true, "solid", { ["chemist's shop"] = "pharmacy" }, "above")
+    local manual = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#manual == 1 and manual[1].key == "chemist's shop",
+        "An explicitly requested possessive phrase must retain its full spelling")
+end
+
+do
+    local overlay, doc, starts, finishes = phraseFixture({ "don't today", "end" })
+    overlay:configure(true, "solid", { ["don't"] = "do not" }, "above")
+    local manual = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#manual == 1 and manual[1].key == "don't"
+        and manual[1].pos0 == starts[1] and manual[1].pos1 == finishes[starts[2]],
+        "An explicitly requested contraction must use its whole native span")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ "Right angle's vertex", "end" })
+    overlay:configure(true, "solid", { ["right angle"] = "corner" }, "above", {
+        lookup = function(key) return key == "t" and { canonical = key } end,
+        disabled = {},
+    })
+    local manual = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#manual == 1 and manual[1].key == "right angle",
+        "A possessive must not hide an existing manually requested phrase")
 end
 
 do
@@ -644,6 +804,46 @@ local function denseFixture(count)
     overlay.view.visible_area = { w = page_width, h = page_height }
     overlay.view.dimen = { w = page_width + 16, h = page_height + 16 }
     return overlay, doc, bb, starts
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ string.rep("word ", 1399) .. "savage’and", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return key == "savage" and { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#automatic == 1 and automatic[1].key == "savage",
+        "A closing quote at the scan cap must not suppress a complete word")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ string.rep("word ", 1399) .. "don't", "end" })
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return key == "don" and { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#automatic == 0, "A contraction prefix at the scan cap must not be hinted alone")
+end
+
+do
+    local overlay, doc, starts = phraseFixture({ string.rep("word ", 1399) .. "savage’T-shirt", "end" })
+    local original_end = doc.getNextVisibleWordEnd
+    doc.getNextVisibleWordEnd = function(self, start)
+        if start == starts[1401] then
+            local offset = tonumber(start:match("%.(%d+)$"))
+            return "/body/p[1]/text()." .. (offset + 7)
+        end
+        return original_end(self, start)
+    end
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return key == "savage" and { canonical = key } end,
+        disabled = {},
+    })
+    local _, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#automatic == 1 and automatic[1].key == "savage",
+        "A hyphenated word after a quote must remain separate at the scan cap")
 end
 
 do

@@ -23,11 +23,18 @@ local ok, err = pcall(function()
         CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         INSERT INTO meta VALUES('schema','1'),('version','1');
         INSERT INTO entries(word,band,band_basis,specialist) VALUES
-            ('insulate',5,'l2',0), ('stoichiometry',6,'zipf',1);
+            ('insulate',5,'l2',0), ('stoichiometry',6,'zipf',1),
+            ('paparazzo',6,'zipf',1), ('shared',2,'l2',0),
+            ('canonical_target',6,'zipf',1), ('fractional',5.5,'l2',0);
         INSERT INTO forms(surface,word,band,band_basis,specialist) VALUES
             ('insulate','insulate',5,'l2',0),
             ('insulated','insulate',5,'l2',0),
-            ('stoichiometry','stoichiometry',6,'zipf',1);
+            ('stoichiometry','stoichiometry',6,'zipf',1),
+            ('paparazzo','paparazzo',6,'zipf',1),
+            ('paparazzi','paparazzo',3,'l2',0),
+            ('shared','canonical_target',6,'zipf',1),
+            ('canonical_target','canonical_target',6,'zipf',1),
+            ('fractionals','fractional',3.5,'l2',0);
     ]])
 end)
 assert(ok, err)
@@ -56,6 +63,18 @@ assert(query_count == before_miss + 1, "A cold miss must use one SQL point query
 assert(labels:lookup("missing") == nil, "A warm miss must not query SQL")
 assert(query_count == before_miss + 1, "A warm miss must not query SQL")
 getmetatable(labels).__index.query = handle_query
+local easier = assert(labels:lookup("paparazzi"))
+assert(easier.canonical == "paparazzo" and easier.band == 3 and easier.specialist == 1,
+    "Alias must use its form band while retaining canonical identity and specialist")
+local exact_wins = assert(labels:lookup("shared"))
+assert(exact_wins.canonical == "shared" and exact_wins.band == 2 and exact_wins.specialist == 0,
+    "An exact entry must take precedence over an alias form")
+local fractional, fractional_err = labels:lookup("fractionals")
+assert(fractional == nil and fractional_err == "invalid label row",
+    "Fractional alias bands must be rejected with the existing error")
+local fractional_exact, exact_err = labels:lookup("fractional")
+assert(fractional_exact == nil and exact_err == "invalid label row",
+    "Fractional exact-entry bands must be rejected too")
 labels:close()
 assert(labels:lookup("insulate") == nil, "Closed handles do not answer")
 os.remove(db_path)

@@ -628,7 +628,7 @@ function LexiRead:refreshOverlay(redraw)
     local source = self:hintDictionary()
     local style = store:getSetting("overlay_underline") ~= 0 and STYLE_IDS[store:getSetting("overlay_style") or 1]
     local hint_position = store:getSetting("overlay_hints") ~= 0 and HINT_POSITIONS[store:getSetting("hint_position") or 1]
-    local eligible = {}
+    local eligible, requested = {}, {}
     if enabled then
         for key in pairs(store:eligible(self.threshold, source)) do
             -- Keep the mark even when no complete hint is available.
@@ -636,6 +636,7 @@ function LexiRead:refreshOverlay(redraw)
         end
         for _, word in ipairs(store:requestedHints()) do
             eligible[word.key] = self:requestedHintFor(word.key) or eligible[word.key]
+            requested[word.key] = true
         end
     end
     local automatic
@@ -647,7 +648,7 @@ function LexiRead:refreshOverlay(redraw)
         size = Navigation.option("hint_font_size", store:getSetting("hint_font_size")).value,
         style = Navigation.option("hint_visual_style", store:getSetting("hint_visual_style")).value,
     }
-    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil, automatic, gap, appearance)
+    self.overlay:configure(enabled, style or nil, eligible, hint_position or nil, automatic, gap, appearance, requested)
     if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
 end
 
@@ -671,13 +672,16 @@ function LexiRead:updateMark(key, redraw)
             auto_changed = true
         end
     end
+    local requested = row and row.status == "tracked" and row.hint_requested == 1 or nil
+    local request_changed = self.overlay.requested[key] ~= requested
+    self.overlay.requested[key] = requested
     local marker
     if row and row.status == "tracked" then
         if row.hint_requested == 1 then marker = self:requestedHintFor(key) end
         if not marker and row.lookup_count >= self.threshold then marker = self:hintFor(key) or true end
     end
     if self.overlay.eligible[key] == marker then
-        if auto_changed then
+        if auto_changed or request_changed then
             self.overlay:resetLayout()
             if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
         end

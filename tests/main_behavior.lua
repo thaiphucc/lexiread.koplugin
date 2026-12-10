@@ -31,6 +31,7 @@ function word_labels:lookup(surface)
     if surface == "ubiquitous" then return { canonical = "ubiquitous", band = 6, specialist = 0 } end
     if surface == "conundrum" then return { canonical = "conundrum", band = 6, specialist = 0 } end
     if surface == "rip" then return { canonical = "rip", band = 6, specialist = 0 } end
+    if surface == "core" then return { canonical = "core", band = 4, specialist = 0 } end
     if surface == "adrenaline" then return nil end
 end
 function word_labels:close() end
@@ -139,8 +140,9 @@ function store:wordHint(key, source)
     return dictionary_hint
 end
 local word_status = "tracked"
+local hint_requested = 0
 function store:getWord(key)
-    return { key = key, status = word_status, lookup_count = 3 }
+    return { key = key, status = word_status, lookup_count = 3, hint_requested = hint_requested }
 end
 function store:saveDefinition(key, source, definition, hint)
     calls.saved = { key = key, source = source, definition = definition, hint = hint }
@@ -372,6 +374,14 @@ assert(difficulty.text_func():find("Most difficult", 1, true))
 assert(difficulty.sub_item_table[6].checked_func())
 difficulty.sub_item_table[4].callback()
 assert(plugin:autoHintSettings().min_band == 4 and difficulty.sub_item_table[4].checked_func())
+difficulty.sub_item_table[3].callback()
+assert(plugin:autoHintSettings().min_band == 3 and overlay_state.automatic.lookup("core"),
+    "B1 and harder must admit a band-4 word after the menu selection")
+difficulty.sub_item_table[5].callback()
+assert(plugin:autoHintSettings().min_band == 5 and not overlay_state.automatic.lookup("core"),
+    "Advanced must remove the band-4 automatic candidate after refresh")
+assert(overlay_state.automatic.lookup("conundrum"),
+    "Raising the threshold must preserve an eligible band-6 candidate")
 local density = assert(autoItem("auto_line_density"))
 assert(density.sub_item_table[2].checked_func(), "Two hints per line is the default")
 density.sub_item_table[1].callback()
@@ -441,6 +451,7 @@ assert(history_items[1].help_text and history_items[1].help_text:find("Import wo
 plugin.overlay = package.loaded["lexiread/overlay"].new()
 plugin.overlay.enabled = true
 plugin.overlay.eligible = {}
+plugin.overlay.requested = {}
 plugin.overlay.auto_disabled = {}
 local resets = 0
 plugin.overlay.resetLayout = function() resets = resets + 1 end
@@ -450,6 +461,14 @@ word_status = "known"
 plugin:updateMark("argument", false)
 assert(plugin.overlay.auto_disabled.argument == true, "Known word must suppress automatic hints")
 assert(resets >= 2, "Changing automatic suppression must invalidate the painted page")
+word_status = "tracked"
+plugin:updateMark("argument", false)
+local before_request = resets
+hint_requested = 1
+plugin:updateMark("argument", false)
+assert(plugin.overlay.requested.argument and resets > before_request,
+    "Requesting an existing mark must refresh precedence even when its gloss is unchanged")
+hint_requested = 0
 
 -- The hint-source label must be user-facing, not the internal setting key.
 hint_setting = "lexiread-hints"

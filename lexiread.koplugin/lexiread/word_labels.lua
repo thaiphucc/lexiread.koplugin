@@ -9,14 +9,15 @@ local LOOKUP_SQL = [[
     SELECT word, band, specialist FROM entries
     WHERE word = ?1 COLLATE NOCASE
     UNION ALL
-    SELECT e.word, e.band, e.specialist
+    SELECT e.word, f.band, e.specialist
     FROM forms f JOIN entries e ON e.word = f.word
     WHERE f.surface = ?1 COLLATE NOCASE
     LIMIT 1;
 ]]
 
 local function valid_row(row)
-    return row and tonumber(row[2]) and tonumber(row[2]) >= 1 and tonumber(row[2]) <= 6
+    local band = row and tonumber(row[2])
+    return band and band >= 1 and band <= 6 and band == math.floor(band)
 end
 
 local function row_result(row)
