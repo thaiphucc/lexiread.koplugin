@@ -388,14 +388,35 @@ function D.setLayout(font_size, line_spacing)
     if line_spacing and D.ui.font and D.ui.font.onSetLineSpace then
         D.ui.font:onSetLineSpace(line_spacing)
     end
-    local previous, stable = nil, 0
-    D.waitFor("reader layout to settle", 15, function()
+    -- CRE paginates lazily: consecutive identical page counts can still
+    -- be a laid-out prefix, not the full book. Drive rendering to the
+    -- current last page until the count stops growing, then confirm it
+    -- once more from the reached end of the book.
+    local count = D.ui.document:getPageCount(true)
+    local confirmed = 0
+    for _ = 1, 100 do
+        local navigated = false
+        if D.ui.rolling and D.ui.document then
+            navigated = pcall(function() D.ui.rolling:onGotoPage(count) end)
+        end
+        if not navigated then
+            assert(D.ui.document, "Reader document disappeared during layout settle")
+            D.ui.document:gotoPage(count)
+        end
         D.flush()
-        local count = D.ui.document:getPageCount(true)
-        if count == previous then stable = stable + 1 else stable = 0 end
-        previous = count
-        return stable >= 5
-    end)
+        local current = D.ui.document:getCurrentPage(true)
+        local grown = D.ui.document:getPageCount(true)
+        logger.info("LEXIREAD REAL BOOK SETTLE", D.book,
+            "jump", count, "current", current, "grown", grown)
+        if current == count and grown == count then
+            confirmed = confirmed + 1
+            if confirmed >= 2 then break end
+        else
+            confirmed = 0
+            count = grown
+        end
+    end
+    assert(confirmed >= 2, "Pagination did not settle")
     D.plugin:refreshOverlay(true)
     D.flush()
 end

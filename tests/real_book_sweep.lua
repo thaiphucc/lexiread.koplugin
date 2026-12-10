@@ -143,7 +143,8 @@ D.run(function()
         D.writeJson(D.output .. "/sweep-report.json", report)
     end
     local reloads = 0
-    for page = 1, total do
+    local page = 1
+    while page <= total do
         D.refreshReader()
         local ok, current = pcall(gotoPage, page)
         if not ok or not D.ui.document then
@@ -269,6 +270,17 @@ D.run(function()
             end
         end
         if page % 50 == 0 then coroutine.yield(0) end
+        page = page + 1
+        if page > total then
+            -- CRE pagination is prefix-stable: newly laid-out pages only
+            -- extend the book, so visit every discovered page.
+            local grown = D.ui.document:getPageCount(true)
+            if grown > total then
+                logger.info("LEXIREAD REAL BOOK SWEEP GROWTH", D.book, total, grown)
+                total = grown
+                report.page_count = total
+            end
+        end
     end
     report.visited = visited
     report.hidden = hidden
@@ -280,6 +292,8 @@ D.run(function()
     report.target_fallbacks = {}
     local fallback_layouts = { 22, 24, 26, 28, 30, 32, 36 }
     if D.font_size then fallback_layouts = { D.font_size } end
+    local fallback_layout_changed = false
+    report.walk_layout = walk_layout
     for word in pairs(required_targets) do
         if not seen_targets[word] then
             -- The ordinary page walk may rank a target out at every
@@ -312,6 +326,7 @@ D.run(function()
             local attempts_all = {}
             local found, found_where = nil, nil
             for _, font_size in ipairs(fallback_layouts) do
+                fallback_layout_changed = true
                 D.setLayout(font_size, current.line_spacing)
                 local item, hit, box, where = D.findPaintedOccurrence(word)
                 local attempts = item and where.attempts or hit or {}
@@ -354,12 +369,15 @@ D.run(function()
             end
         end
     end
-    D.setLayout(walk_layout.font_size, walk_layout.line_spacing)
+    if fallback_layout_changed then
+        D.setLayout(walk_layout.font_size, walk_layout.line_spacing)
+    end
     local final_page_count = D.ui.document:getPageCount(true)
     assert(final_page_count == total,
         "Page count after fallback differs from the walked page count: "
             .. tostring(total) .. " -> " .. tostring(final_page_count))
     report.final_page_count = final_page_count
+    report.final_layout = D.currentLayout()
     report.below_threshold_targets = below_threshold_targets
     report.elapsed_seconds = os.clock() - started
     report.status = #report.target_misses == 0 and "pass" or "target_miss"
