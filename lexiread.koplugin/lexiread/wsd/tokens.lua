@@ -64,4 +64,13 @@ function Tokens.content(prepared, surface, config, unique_only)
     return result
 end
 
+function Tokens.adjacent(content, left, right)
+    local a, b = content.tokens[left], content.tokens[right]
+    if not a or not b or right ~= left + 1 or a.excluded or b.excluded
+        or b.original_index ~= a.original_index + 1 then
+        return false
+    end
+    return content.window_text:sub(a.last + 1, b.first - 1):match("^%s+$") ~= nil
+end
+
 return Tokens
