@@ -45,7 +45,28 @@ for lemma in pairs(Data.entries) do
         scorer.score(content, entry, weights)
     end
 end
+local live
+if arg[3] == "page12" then
+    assert(method == "weighted_lesk" or method == "tfidf_cosine", "Page stress is for native candidates")
+    local Observer = require("lexiread/lesk_observer")
+    local adapter = dofile(root .. "/tools/wsd/native_adapter.lua")
+    local observer = Observer.new({ score_function = adapter.create(method, { min_score = 0, min_margin = 0 }),
+                                    cache_results = false })
+    local lemmas, rows = {}, {}
+    for lemma in pairs(Data.entries) do lemmas[#lemmas + 1] = lemma end
+    table.sort(lemmas)
+    for index = 1, 12 do
+        local lemma = lemmas[index]
+        rows[index] = { candidate_id = tostring(index), lemma = lemma, surface = lemma, target_byte = 1,
+                        locator = tostring(index), sentence = lemma .. " " .. string.rep("river water shore money value ", 16) }
+    end
+    local results, summary = observer:score_page(rows, { document = "probe", page = 1, layout = "probe" })
+    assert(summary.considered == 12 and #results == 12, "Page stress must score 12 occurrences")
+    for _, result in ipairs(results) do assert(result.status ~= "no_senses", "Stress candidate must have senses") end
+    live = { observer, rows, results }
+end
 collectgarbage("collect")
 local after = collectgarbage("count")
+if live then assert(#live[2] == 12, "Page stress must remain live after collection") end
 print(string.format("WSD_RESOURCE method=%s cold_load_ms=%.3f heap_before_kib=%.3f heap_after_kib=%.3f heap_delta_kib=%.3f",
     method, cold_ms, before, after, after - before))
