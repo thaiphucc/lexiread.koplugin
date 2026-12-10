@@ -86,6 +86,7 @@ D.run(function()
     end
     local total = D.ui.document:getPageCount(true)
     assert(total > 0, "Book has no pages")
+    local walk_layout = D.currentLayout()
     report.page_count = total
     report.non_rendered_pages = {}
     report.page_aliases = {}
@@ -279,8 +280,6 @@ D.run(function()
     report.target_fallbacks = {}
     local fallback_layouts = { 22, 24, 26, 28, 30, 32, 36 }
     if D.font_size then fallback_layouts = { D.font_size } end
-    local initial_page_count = D.ui.document:getPageCount(true)
-    local restored_layout = D.currentLayout()
     for word in pairs(required_targets) do
         if not seen_targets[word] then
             -- The ordinary page walk may rank a target out at every
@@ -355,11 +354,11 @@ D.run(function()
             end
         end
     end
-    D.setLayout(restored_layout.font_size, restored_layout.line_spacing)
+    D.setLayout(walk_layout.font_size, walk_layout.line_spacing)
     local final_page_count = D.ui.document:getPageCount(true)
-    assert(final_page_count == initial_page_count,
-        "Page count changed after mandatory-target fallback: "
-            .. tostring(initial_page_count) .. " -> " .. tostring(final_page_count))
+    assert(final_page_count == total,
+        "Page count after fallback differs from the walked page count: "
+            .. tostring(total) .. " -> " .. tostring(final_page_count))
     report.final_page_count = final_page_count
     report.below_threshold_targets = below_threshold_targets
     report.elapsed_seconds = os.clock() - started
