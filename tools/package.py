@@ -1,9 +1,10 @@
 """Build a deterministic KOReader plugin ZIP from the source tree."""
 
 import argparse
-import re
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from release_channel import classify_tag
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "lexiread.koplugin"
@@ -41,9 +42,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.tag:
         source = (PLUGIN / "_meta.lua").read_text(encoding="utf-8")
-        version = re.search(r'version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', source)
-        if not version or args.tag != f"v{version.group(1)}":
-            parser.error("release tag does not match lexiread.koplugin/_meta.lua")
+        try:
+            classify_tag(args.tag, source)
+        except ValueError as exc:
+            parser.error(str(exc))
     print(package(args.directory))
 
 

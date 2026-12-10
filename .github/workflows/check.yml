@@ -82,6 +82,9 @@ jobs:
               db.close()
           PY2
 
+      - name: Verify release-channel contracts
+        run: python3 -m unittest discover -s tests -p 'test_release_channel.py' -v
+
   release:
     if: github.ref_type == 'tag'
     needs: verify
@@ -103,5 +106,4 @@ jobs:
           python3 tests/release_updater_compat.py dist/lexiread.koplugin.zip
           sha256sum dist/lexiread.koplugin.zip > dist/lexiread.koplugin.zip.sha256
           sha256sum --check dist/lexiread.koplugin.zip.sha256
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
-            dist/lexiread.koplugin.zip dist/lexiread.koplugin.zip.sha256
+          python3 tools/release_channel.py --tag "$GITHUB_REF_NAME" --draft
