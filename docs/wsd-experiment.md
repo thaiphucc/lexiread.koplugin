@@ -4,7 +4,9 @@
 
 This research branch compares lightweight offline word-sense disambiguation methods for choosing a gloss for an already eligible word. It does not change which words receive hints or enable contextual selection in stable LexiRead. The result is to keep the default gloss: the accuracy improvement in the table below came with harmful replacements and an over-budget memory stress result, with no physical e-reader measurement.
 
-Thresholds were tuned on 70 development occurrences. The final set contained 240 occurrences, including four with no candidate sense; the table reports the remaining 236 after fallback. Blind reviewers and adjudicators were separate AI sessions, not human reviewers. A pilot sentence was discovered in the final set after evaluation, and all raw evidence remains private and unavailable in this public branch. The repository code and tests are public; experimental Lua modules may be included in packages built from this branch, although they are not wired into default hints.
+Thresholds were tuned on 70 development occurrences. The final set contained 240 occurrences, including four labeled `missing_sense`; the table reports the remaining 236 after fallback. Blind reviewers and adjudicators were separate AI sessions, not human reviewers. A pilot sentence was discovered in the final set after evaluation, and all raw evidence remains private and unavailable in this public branch. The repository code and tests are public; experimental Lua modules may be included in packages built from this branch, although they are not wired into default hints.
+
+For cosine, the 18 replacements comprised nine wrong-to-right, one right-to-wrong, four changed but still wrong, and four changed from one correct gloss to another. The outcome is a net improvement of eight correct cases, not 18.
 
 ## Quyết định
 
