@@ -6,8 +6,10 @@ function Cosine.score(content, entry, weights)
     local rejected = Scoring.reject(content, entry)
     if rejected then return rejected end
     local query, query_squared = {}, 0
-    for term, frequency in pairs(content.counts) do
-        local value = frequency * weights.get(term)
+    for term in pairs(content.counts) do query[#query + 1] = term end
+    table.sort(query)
+    for _, term in ipairs(query) do
+        local value = content.counts[term] * weights.get(term)
         query[term] = value
         query_squared = query_squared + value * value
     end
