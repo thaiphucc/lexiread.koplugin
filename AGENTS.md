@@ -18,11 +18,57 @@ Read only the guidance for the current task.
 | Integration with another reader UI (stock KOReader, ZenOS, SimpleUI) or a layout across sizes and color modes | [`lexiread-quality`](skills/lexiread-quality/SKILL.md), including the UI/display matrix |
 | KOReader widgets, lifecycle, integration, storage, or emulator setup | `koplugin-skill` under `.agents/skills/` or the host skill catalog |
 | Find a capability the current tools lack | `find-skills` |
+| Plan a medium/large task or clarify an unresolved choice | [Planning and clarification](#planning-and-clarification), then `grill-me` or `grill-with-docs` as directed |
 
 The repository owns `skills/lexiread-quality/`. Vendored skills and generated
 agent links are local. Restore vendored skills from an existing local
 `skills-lock.json` with `npx skills install` when needed. Preserve vendored
 files and unrelated workspace changes.
+
+## Planning and clarification
+
+Inspect the relevant repository code and documentation first. Use tools to
+answer factual questions. Read-only discovery does not require an interview.
+Grill the remaining decisions before changing files or installing dependencies.
+
+Classify scope by effects, not just file or line counts:
+
+- **Medium/large:** the work changes multiple modules or reader journeys,
+  redesigns a structure or contract, affects persisted data or migration,
+  changes release behavior, or requires an important trade-off.
+- **Small and clear:** the work has a bounded behavior or document surface,
+  established conventions, and no user choice that materially changes the
+  result.
+
+For every medium or large task, automatically invoke `grill-me`. Do the same at
+any size when the goal, constraints, acceptance criteria or priorities remain
+unclear after investigation. Ambiguous factual details need more inspection;
+user choices need an explicit answer.
+
+Choose `grill-with-docs` instead when the discussion needs durable domain
+vocabulary in `GLOSSARY.md`, or an ADR for a hard-to-reverse decision with a
+real trade-off. Create those files lazily when there is a genuine entry, not
+as placeholders for every task. Otherwise keep the interview in `grill-me`.
+
+Finish clarification before implementation. State the scope, decisions,
+acceptance criteria and important exclusions, then obtain the user's explicit
+confirmation. Return to grilling if implementation uncovers a new user choice;
+do not continue by assuming the answer.
+
+## Preferred skills
+
+Complete the applicable
+[planning and clarification](#planning-and-clarification) gate before choosing
+a preferred workflow. These are on-demand options, not compulsory reads for
+every task. Their selection must preserve all applicable required skills and
+the TDD invariant for behavior changes in
+[Plugin invariants](#plugin-invariants).
+
+| Skill | Select it when |
+| --- | --- |
+| `tdd` | Prefer test-first implementation for features, fixes or integration tests. Behavior changes still follow the project's TDD invariant even when the task is otherwise a non-TDD workflow. |
+| Available skills from `mattpocock/skills` | Use `ask-matt` to route the task to a fitting skill. Read only the matching skills and their prerequisites, using `setup-matt-pocock-skills` only when a selected workflow needs per-repo issue-tracker or domain-document configuration. Do not load the full catalogue for every task. |
+| `improve-codebase-architecture` | Choose architecture deepening or an investigation of concrete module friction. It is already available in the host skill catalog. Do not start an architecture survey merely because a task affects more than one module. |
 
 ## Public and private files
 
