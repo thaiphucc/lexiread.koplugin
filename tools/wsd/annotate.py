@@ -75,6 +75,7 @@ def lock_candidates(candidates, native_rows, targets, observed_pilot, minimum_ho
             sentence = re.sub(r"\s+", " ", native.get("sentence") or "").strip()
             normalized = sentence_key(sentence)
             excerpt = sentence_key(row.get("offline_excerpt"))
+            chapter = sentence_key(native.get("chapter"))
             if split == "holdout" and identifier in observed_pilot:
                 raise ValueError(f"Observed pilot occurrence in holdout candidate pool: {identifier}")
             if identifier in excluded_ids:
@@ -87,7 +88,9 @@ def lock_candidates(candidates, native_rows, targets, observed_pilot, minimum_ho
                 reason = "missing_native_target"
             elif not excerpt or not normalized or not (excerpt in normalized or normalized in excerpt):
                 reason = "native_context_mismatch"
-            elif split == "holdout" and (row["book"], normalized) in pilot_sentences:
+            elif "project gutenberg" in chapter and "license" in chapter:
+                reason = "gutenberg_license_boilerplate"
+            elif split == "holdout" and normalized in pilot_sentences:
                 reason = "observed_pilot_sentence"
             elif normalized in seen_sentences:
                 reason = "duplicate_native_sentence"
@@ -312,7 +315,7 @@ def main():
                 raise ValueError(f"Native report is not passing: {path}")
             native_rows.extend(report["cases"])
         excluded_ids = set(json.loads(args.exclude_ids.read_text(encoding="utf-8"))) if args.exclude_ids else set()
-        pilot_sentences = {(row["book"], sentence_key(row.get("native", {}).get("sentence"))) for row in pilot}
+        pilot_sentences = {sentence_key(row.get("native", {}).get("sentence")) for row in pilot}
         corpus = lock_candidates(candidates, native_rows, {"development": 70, "holdout": 240},
                                  {row["candidate_id"] for row in pilot}, pilot_sentences=pilot_sentences,
                                  excluded_ids=excluded_ids)

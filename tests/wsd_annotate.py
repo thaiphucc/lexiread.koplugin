@@ -54,11 +54,18 @@ class AnnotationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "found 0"):
             lock_candidates([row], [native()], {"development": 1, "holdout": 0}, set(), 0)
 
-    def test_pilot_sentence_is_excluded_even_for_different_occurrence(self):
-        row = candidate(split="holdout")
+    def test_pilot_sentence_is_excluded_across_books(self):
+        row = dict(candidate(split="holdout"), book="other-book")
+        record = dict(native(), book="other-book")
         with self.assertRaisesRegex(ValueError, "found 0"):
-            lock_candidates([row], [native()], {"development": 0, "holdout": 1}, set(), 0,
-                            pilot_sentences={("book", "bank then bank")})
+            lock_candidates([row], [record], {"development": 0, "holdout": 1}, set(), 0,
+                            pilot_sentences={"bank then bank"})
+
+    def test_gutenberg_license_is_not_a_book_passage(self):
+        record = native()
+        record["native"]["chapter"] = "The Full Project Gutenberg License"
+        with self.assertRaisesRegex(ValueError, "found 0"):
+            lock_candidates([candidate()], [record], {"development": 1, "holdout": 0}, set(), 0)
 
     def test_blind_rows_have_no_model_predictions(self):
         corpus = lock_candidates([candidate()], [native()], {"development": 1, "holdout": 0}, set(), 0)
