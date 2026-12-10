@@ -76,6 +76,7 @@ def source_hashes(inventory):
              ROOT / "tools/wsd/score.lua", ROOT / "tools/wsd/score.py",
              ROOT / "tools/wsd/tune.py", ROOT / "tools/wsd/compare.py", ROOT / "tools/wsd/final.py",
              ROOT / "tools/wsd/annotate.py", ROOT / "tools/wsd/inventory_guard.py",
+             ROOT / "tools/wsd/realized_split.py", ROOT / "tools/wsd/verify_locked_reviews.py",
              ROOT / "tools/lesk/evaluate.py", ROOT / "tools/lesk/sample.py"]
     modules = ("tokens", "scoring", "weighted", "bm25", "cosine", "collocation", "pos", "policy")
     paths.extend(ROOT / "lexiread.koplugin/lexiread/wsd" / f"{name}.lua" for name in modules)
@@ -110,6 +111,12 @@ def main():
     development_gate = json.loads((gate_dir / "development-review-lock.json").read_text(encoding="utf-8"))
     final_gate = json.loads((gate_dir / "final-review-lock.json").read_text(encoding="utf-8"))
     check_review_gates(development_gate, final_gate, manifest["corpus_sha256"], file_sha256(args.manifest))
+    split_path = ROOT / ".lexiread-local/wsd/split-metadata.json"
+    if final_gate.get("split_metadata_sha256") != file_sha256(split_path):
+        raise ValueError("Realized split metadata does not match the final review gate")
+    split = json.loads(split_path.read_text(encoding="utf-8"))
+    if split.get("schema") != "lexiread-wsd-realized-split-v1" or split.get("corpus_sha256") != manifest["corpus_sha256"]:
+        raise ValueError("Realized split metadata is not bound to the locked corpus")
     selection = ROOT / "tools/lesk/sense_selection.json"
     selection_sha = file_sha256(selection)
     check_selection_gates((development_gate, final_gate), selection_sha)

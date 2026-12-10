@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from tools.lesk.review import fields as legacy_fields, RESPONSE, STATUSES
 from tools.lesk.sample import file_sha256, write_json
 from tools.wsd.inventory_guard import validate_files
+from tools.wsd.realized_split import validate_realized_split
 
 
 def fields():
@@ -405,9 +406,8 @@ def main():
             if not args.split_metadata:
                 raise ValueError("Frozen split metadata is required for held-out lemma support")
             split_metadata = json.loads(args.split_metadata.read_text(encoding="utf-8"))
-            if split_metadata["candidate_sha256"] != corpus["provenance"]["candidate_sha256"]:
-                raise ValueError("Frozen split metadata belongs to a different candidate pool")
-            require_heldout_support(corpus["cases"], labels, split_metadata["heldout_only_lemmas"])
+            validate_realized_split(split_metadata, corpus, manifest["corpus_sha256"])
+            require_heldout_support(corpus["cases"], labels, split_metadata["preregistered_heldout_only_lemmas"])
         gate_name = "development-review-lock.json" if manifest["split"] == "development" else "final-review-lock.json"
         gate_path = args.out.parent / gate_name
         if args.out.exists() or gate_path.exists():

@@ -98,6 +98,8 @@ def main():
         split = read_json(args.split_metadata)
         if split["candidate_sha256"] != development_gate.get("candidate_sha256") or split["candidate_sha256"] != final_gate.get("candidate_sha256"):
             raise ValueError("Split metadata does not match the reviewed candidate pool")
+        if split.get("schema") != "lexiread-wsd-realized-split-v1" or split.get("corpus_sha256") != final_gate["corpus_sha256"]:
+            raise ValueError("Realized split metadata does not match the final corpus")
         if final_gate.get("split_metadata_sha256") != file_sha256(args.split_metadata):
             raise ValueError("Frozen split metadata changed after final review")
         config = freeze_configuration(tuning, development_gate, final_gate, source_hashes(inventory), args.source_commit,
