@@ -152,6 +152,7 @@ Its sources and distribution terms are documented in
 - [Dictionary and glossary sources](docs/dictionaries.md)
 - [Update verification and recovery](docs/updater.md)
 - [Jump Back](docs/jump-back.md)
+- [Offline word-sense disambiguation experiment](docs/wsd-experiment.md) (research branch, not integrated into stable hints)
 
 ## License
 
