@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.wsd.score import check_review_gates, check_selection_gates, development_rows, require_development_path, scoring_rows
+from tools.wsd.score import check_review_gates, check_selection_gates, development_rows, require_development_path, scoring_rows, source_hashes
 
 
 def reviewed_case(identifier="book:bank:1"):
@@ -53,6 +53,12 @@ class DevelopmentScoreTests(unittest.TestCase):
         row["label"]["review_status"] = "pending"
         with self.assertRaisesRegex(ValueError, "unlocked"):
             development_rows({"split": "development", "cases": [row]})
+
+    def test_source_hash_keys_are_portable_between_windows_and_wsl(self):
+        root = Path(__file__).resolve().parents[1]
+        sources = source_hashes(root / "lexiread.koplugin/lexiread/lesk_data.lua")
+        self.assertIn("tools/wsd/score.py", sources)
+        self.assertFalse(any("\\" in path for path in sources))
 
 
 if __name__ == "__main__":

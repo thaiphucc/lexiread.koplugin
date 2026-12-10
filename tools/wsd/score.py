@@ -80,7 +80,7 @@ def source_hashes(inventory):
              ROOT / "tools/lesk/evaluate.py", ROOT / "tools/lesk/sample.py"]
     modules = ("tokens", "scoring", "weighted", "bm25", "cosine", "collocation", "pos", "policy")
     paths.extend(ROOT / "lexiread.koplugin/lexiread/wsd" / f"{name}.lua" for name in modules)
-    return {str(path.relative_to(ROOT)): file_sha256(path) for path in paths}
+    return {path.relative_to(ROOT).as_posix(): file_sha256(path) for path in paths}
 
 
 def validate_predictions(method, predictions, rows):
