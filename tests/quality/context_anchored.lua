@@ -70,6 +70,7 @@ local repeated_fallback = Lookup.fromInline({
     },
 }, 103, { text = "bank", pos0 = "selected", pos1 = "end" })
 assert(repeated_fallback.excerpt == "Later we came to the bank of the river at dusk.", repeated_fallback.excerpt)
+assert(repeated_fallback.target_byte == #"Later we came to the " + 1, repeated_fallback.target_byte)
 
 local repeat_node = "Édouard found a curious shell. Later he faced a curious consequence."
 local second_byte = assert(repeat_node:find("curious consequence", 1, true))
@@ -77,6 +78,7 @@ local node_event = Lookup.fromInline({
     document = { file = "/books/austen.epub", getTextFromXPointer = function() return repeat_node end },
 }, 103, { text = "curious", pos0 = "node." .. (second_byte - 2), pos1 = "node.52" })
 assert(node_event.excerpt == "Later he faced a curious consequence.", node_event.excerpt)
+assert(node_event.target_byte == #"Later he faced a " + 1, node_event.target_byte)
 local event = Lookup.fromInline({
     document = {
         file = "/books/repeated.epub",

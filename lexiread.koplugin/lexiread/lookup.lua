@@ -11,6 +11,15 @@ local function tryContext(method, ...)
     logger.warn("LexiRead context:", result)
 end
 
+local function targetByte(text, from, position)
+    if not from or not position then return end
+    local raw = text:sub(from, position - 1)
+    local prefix = Words.clean(raw)
+    if prefix ~= "" and raw:match("%s$") then prefix = prefix .. " " end
+    prefix = prefix:gsub("%s+([%.!?])", "%1")
+    return #prefix + 1
+end
+
 local function sentenceAround(text, word, title, chapter, position)
     text = Words.clean(text)
     for _, prefix in ipairs({ title, chapter }) do
@@ -23,7 +32,8 @@ local function sentenceAround(text, word, title, chapter, position)
             text = remaining
         end
     end
-    return Context.sentence(text, word, position)
+    local sentence, _, from = Context.sentence(text, word, position)
+    return sentence, targetByte(text, position and from, position)
 end
 
 local function sentenceFromTextNode(document, position, word)
@@ -34,12 +44,12 @@ local function sentenceFromTextNode(document, position, word)
     if type(node) ~= "string" then return end
     for byte in node:gmatch("()" .. util.UTF8_CHAR_PATTERN) do
         if offset == 0 then
-            local sentence, complete = Context.sentence(node, word, byte)
+            local sentence, complete, from = Context.sentence(node, word, byte)
             -- Text nodes split by inline formatting can start inside a
             -- sentence. In that case keep the context supplied by KOReader.
             if complete and (sentence:match("%a") or ""):match("%u")
                 and Words.key(sentence):find(Words.key(word), 1, true) then
-                return sentence
+                return sentence, targetByte(node, from, byte)
             end
             return
         end
@@ -55,7 +65,8 @@ local function fromBook(ui, now, cleaned, selection, highlight)
     if ui.toc and ui.toc.getTocTitleOfCurrentPage then
         chapter = Words.clean(tryContext(ui.toc.getTocTitleOfCurrentPage, ui.toc))
     end
-    local excerpt = sentenceFromTextNode(document, selection.pos0, selection.text or cleaned) or ""
+    local excerpt, target_byte = sentenceFromTextNode(document, selection.pos0, selection.text or cleaned)
+    excerpt = excerpt or ""
     if excerpt == "" and type(selection.pos0) == "string" and type(selection.pos1) == "string"
         and document.extendXPointersToSentenceSegment then
         local sentence = tryContext(document.extendXPointersToSentenceSegment, document, selection.pos0, selection.pos1)
@@ -73,11 +84,11 @@ local function fromBook(ui, now, cleaned, selection, highlight)
             local word = Words.clean(selection.text or cleaned)
             local prefix = Words.clean(before)
             if prefix ~= "" then prefix = prefix .. " " end
-            local expanded = sentenceAround(prefix .. word .. " " .. Words.clean(after),
+            local expanded, expanded_target = sentenceAround(prefix .. word .. " " .. Words.clean(after),
                 word, title, chapter, #prefix + 1)
             if Context.hasWord(expanded, word)
                 and (excerpt == "" or Context.isComplete(expanded) or #expanded > #excerpt) then
-                excerpt = expanded
+                excerpt, target_byte = expanded, expanded_target
             end
         end
     end
@@ -87,7 +98,8 @@ local function fromBook(ui, now, cleaned, selection, highlight)
     return {
         word = cleaned, time = now, path = type(document.file) == "string" and document.file or "",
         title = title, author = Words.clean(props.authors), chapter = chapter,
-        excerpt = excerpt, locator = type(locator) == "string" and locator or "",
+        excerpt = excerpt, target_byte = target_byte,
+        locator = type(locator) == "string" and locator or "",
     }
 end
 

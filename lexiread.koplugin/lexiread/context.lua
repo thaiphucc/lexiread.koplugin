@@ -103,7 +103,7 @@ function Context.sentence(text, word, position)
             if not abbreviation then
                 local sentence = Words.clean(text:sub(from, search - 1)):gsub("%s+([%.!?])", "%1")
                 if position then
-                    if position >= from and position < search then return sentence, true end
+                    if position >= from and position < search then return sentence, true, from end
                 elseif findWord(sentence, key) then
                     return sentence, true
                 end
@@ -112,7 +112,7 @@ function Context.sentence(text, word, position)
         end
     end
     local tail = Words.clean(text:sub(from))
-    if position then return tail, false end
+    if position then return tail, false, from end
     if findWord(tail, key) then return tail end
     return text
 end

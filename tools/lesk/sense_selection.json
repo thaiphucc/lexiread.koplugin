@@ -1,0 +1,195 @@
+{
+  "schema": "lexiread-lesk-sense-selection-v1",
+  "source": {
+    "name": "Open English WordNet 2025",
+    "release": "https://github.com/globalwordnet/english-wordnet/releases/tag/2025-edition",
+    "data_url": "https://en-word.net/static/english-wordnet-2025.xml.gz",
+    "license": "https://raw.githubusercontent.com/globalwordnet/english-wordnet/2025-edition/LICENSE.md",
+    "display_glosses": "Short English editorial abridgements of the cited Open English WordNet senses; scoring signatures are generated separately."
+  },
+  "entries": {
+    "insulate": [
+      {"id": "oewn-insulate__2.30.01..", "gloss": "cover to block heat, cold or noise"},
+      {"id": "oewn-insulate__2.30.00..", "gloss": "separate or set apart"}
+    ],
+    "venture": [
+      {"id": "oewn-venture__1.04.00..", "gloss": "an undertaking with an uncertain outcome"},
+      {"id": "oewn-venture__2.41.01..", "gloss": "go somewhere despite the risk"},
+      {"id": "oewn-venture__2.32.00..", "gloss": "dare to put forward an opinion"},
+      {"id": "oewn-venture__2.41.00..", "gloss": "put something at risk"}
+    ],
+    "sobriety": [
+      {"id": "oewn-sobriety__1.26.00..", "gloss": "the state of not being intoxicated"},
+      {"id": "oewn-sobriety__1.07.02..", "gloss": "moderation or abstinence from drugs or alcohol"},
+      {"id": "oewn-sobriety__1.07.01..", "gloss": "a serious and solemn manner"},
+      {"id": "oewn-sobriety__1.04.00..", "gloss": "restraint from excess"}
+    ],
+    "affinity": [
+      {"id": "oewn-affinity__1.24.02..", "gloss": "structural relationship between organisms"},
+      {"id": "oewn-affinity__1.24.03..", "gloss": "a close connection through shared nature or interests"},
+      {"id": "oewn-affinity__1.07.01..", "gloss": "an inherent resemblance between things"},
+      {"id": "oewn-affinity__1.07.02..", "gloss": "a natural attraction or feeling of kinship"}
+    ],
+    "inheritance": [
+      {"id": "oewn-inheritance__1.04.00..", "gloss": "hereditary succession to property, office or title"},
+      {"id": "oewn-inheritance__1.21.00..", "gloss": "property or a title passing to an heir"},
+      {"id": "oewn-inheritance__1.07.02..", "gloss": "traits acquired from parents through heredity"},
+      {"id": "oewn-inheritance__1.07.01..", "gloss": "an immaterial attribute inherited from ancestors"}
+    ],
+    "render": [
+      {"id": "oewn-render__2.30.00..", "gloss": "cause someone or something to become"},
+      {"id": "oewn-render__2.36.03..", "gloss": "perform an interpretation of a work"},
+      {"id": "oewn-render__2.36.00..", "gloss": "give or supply something"},
+      {"id": "oewn-render__2.32.04..", "gloss": "translate into another language"}
+    ],
+    "allied": [
+      {"id": "oewn-allied__5.00.00.related.01", "gloss": "related by shared characteristics or ancestry"},
+      {"id": "oewn-allied__5.00.00.united.00", "gloss": "united in a league or confederacy"},
+      {"id": "oewn-allied__5.00.00.aligned.01", "gloss": "joined by treaty or agreement"}
+    ],
+    "hereafter": [
+      {"id": "oewn-hereafter__1.28.01..", "gloss": "life after death"},
+      {"id": "oewn-hereafter__1.28.00..", "gloss": "the time yet to come"},
+      {"id": "oewn-hereafter__4.02.00..", "gloss": "in a later part of this document"},
+      {"id": "oewn-hereafter__4.02.01..", "gloss": "following this in time, order or place"}
+    ],
+    "obscure": [
+      {"id": "oewn-obscure__5.00.00.unclear.00", "gloss": "not clearly expressed or understood"},
+      {"id": "oewn-obscure__5.00.00.concealed.00", "gloss": "hidden or difficult to find"},
+      {"id": "oewn-obscure__5.00.00.inglorious.00", "gloss": "not famous or acclaimed"},
+      {"id": "oewn-obscure__2.39.00..", "gloss": "make something less visible or clear"}
+    ],
+    "inferior": [
+      {"id": "oewn-inferior__3.00.01..", "gloss": "of low rank or importance"},
+      {"id": "oewn-inferior__3.00.02..", "gloss": "of low quality"},
+      {"id": "oewn-inferior__5.00.00.bottom.00", "gloss": "below a given reference point"},
+      {"id": "oewn-inferior__3.00.03..", "gloss": "having an orbit inside Earth's orbit"}
+    ],
+    "savage": [
+      {"id": "oewn-savage__5.00.00.inhumane.00", "gloss": "cruel and disposed to inflict suffering"},
+      {"id": "oewn-savage__5.00.00.wild.01", "gloss": "wild and menacing"},
+      {"id": "oewn-savage__5.00.00.noncivilized.00", "gloss": "without civilizing influences"},
+      {"id": "oewn-savage__5.00.00.violent.00", "gloss": "marked by extreme and violent energy"}
+    ],
+    "prey": [
+      {"id": "oewn-prey__1.18.00..", "gloss": "a person targeted by a hostile influence"},
+      {"id": "oewn-prey__1.05.00..", "gloss": "an animal hunted or caught for food"},
+      {"id": "oewn-prey__2.34.01..", "gloss": "exploit someone"},
+      {"id": "oewn-prey__2.34.10..", "gloss": "hunt for food"}
+    ],
+    "wax": [
+      {"id": "oewn-wax__1.27.00..", "gloss": "a soft water-insoluble natural or mineral substance"},
+      {"id": "oewn-wax__2.35.00..", "gloss": "cover something with wax"},
+      {"id": "oewn-wax__2.30.00..", "gloss": "increase or advance"},
+      {"id": "oewn-wax__2.30.01..", "gloss": "grow in illuminated phase"}
+    ],
+    "graft": [
+      {"id": "oewn-graft__1.08.00..", "gloss": "tissue or an organ transplanted to a recipient"},
+      {"id": "oewn-graft__1.04.00..", "gloss": "the act of joining one thing onto another"},
+      {"id": "oewn-graft__2.35.00..", "gloss": "join parts of different plants so they grow"},
+      {"id": "oewn-graft__2.35.01..", "gloss": "transplant a donor organ into a recipient"}
+    ],
+    "tumbler": [
+      {"id": "oewn-tumbler__1.18.00..", "gloss": "a gymnast who performs rolls and somersaults"},
+      {"id": "oewn-tumbler__1.06.00..", "gloss": "a flat-bottomed drinking glass without a stem"},
+      {"id": "oewn-tumbler__1.06.01..", "gloss": "a movable part obstructing a lock"},
+      {"id": "oewn-tumbler__1.05.00..", "gloss": "a pigeon that somersaults in flight"}
+    ],
+    "stigma": [
+      {"id": "oewn-stigma__1.20.00..", "gloss": "the flower surface that receives pollen"},
+      {"id": "oewn-stigma__1.10.00..", "gloss": "a mark of disgrace"},
+      {"id": "oewn-stigma__1.08.00..", "gloss": "an external breathing opening in an arthropod"},
+      {"id": "oewn-stigma__1.07.00..", "gloss": "a skin lesion indicating disease"}
+    ],
+    "till": [
+      {"id": "oewn-till__1.27.00..", "gloss": "mixed soil and rock deposited by a glacier"},
+      {"id": "oewn-till__1.21.00..", "gloss": "a treasury for government funds"},
+      {"id": "oewn-till__1.06.00..", "gloss": "a strongbox for holding cash"},
+      {"id": "oewn-till__2.36.00..", "gloss": "cultivate land for crops"}
+    ],
+    "latitude": [
+      {"id": "oewn-latitude__1.15.00..", "gloss": "angular distance north or south of the equator"},
+      {"id": "oewn-latitude__1.15.01..", "gloss": "an imaginary line parallel to the equator"},
+      {"id": "oewn-latitude__1.26.00..", "gloss": "freedom from normal restraints in conduct"},
+      {"id": "oewn-latitude__1.07.02..", "gloss": "scope for freedom of action or thought"}
+    ],
+    "eminent": [
+      {"id": "oewn-eminent__5.00.00.superior.01", "gloss": "standing above others in quality or position"},
+      {"id": "oewn-eminent__5.00.00.high.01", "gloss": "of imposing height"}
+    ],
+    "monstrous": [
+      {"id": "oewn-monstrous__5.00.00.large.00", "gloss": "abnormally large"},
+      {"id": "oewn-monstrous__5.00.00.evil.00", "gloss": "shockingly brutal or cruel"},
+      {"id": "oewn-monstrous__5.00.00.ugly.00", "gloss": "distorted, unnatural and hideous"}
+    ],
+    "lofty": [
+      {"id": "oewn-lofty__5.00.00.noble.01", "gloss": "of high moral or intellectual value"},
+      {"id": "oewn-lofty__5.00.00.high.01", "gloss": "of imposing height"},
+      {"id": "oewn-lofty__5.00.00.impressive.00", "gloss": "displaying great dignity or nobility"}
+    ],
+    "marvel": [
+      {"id": "oewn-marvel__1.11.00..", "gloss": "something that causes wonder"},
+      {"id": "oewn-marvel__2.32.12..", "gloss": "be amazed at something"},
+      {"id": "oewn-marvel__2.32.00..", "gloss": "express astonishment about something"}
+    ],
+    "tract": [
+      {"id": "oewn-tract__1.15.00..", "gloss": "an extended area of land"},
+      {"id": "oewn-tract__1.08.01..", "gloss": "a system of body parts serving one purpose"},
+      {"id": "oewn-tract__1.10.00..", "gloss": "a short treatise published as a booklet"},
+      {"id": "oewn-tract__1.08.00..", "gloss": "a bundle of nerve fibres in the brain"}
+    ],
+    "fin": [
+      {"id": "oewn-fin__1.05.00..", "gloss": "a fish organ for swimming and balance"},
+      {"id": "oewn-fin__1.06.00..", "gloss": "a fish-like stabilizer on a ship"},
+      {"id": "oewn-fin__1.06.02..", "gloss": "a paddle-like swimming shoe"},
+      {"id": "oewn-fin__1.23.00..", "gloss": "the number five"}
+    ],
+    "endowment": [
+      {"id": "oewn-endowment__1.09.00..", "gloss": "a natural ability or quality"},
+      {"id": "oewn-endowment__1.21.00..", "gloss": "capital providing income for an institution"},
+      {"id": "oewn-endowment__1.04.00..", "gloss": "the act of providing permanent income"}
+    ],
+    "crust": [
+      {"id": "oewn-crust__1.17.00..", "gloss": "the outer layer of the Earth"},
+      {"id": "oewn-crust__1.17.01..", "gloss": "a hard outer layer covering something"},
+      {"id": "oewn-crust__1.07.00..", "gloss": "rude and impertinent behaviour"},
+      {"id": "oewn-crust__2.30.00..", "gloss": "form a hard outer layer"}
+    ],
+    "sober": [
+      {"id": "oewn-sober__3.00.01..", "gloss": "not affected by alcohol or another drug"},
+      {"id": "oewn-sober__5.00.00.serious.00", "gloss": "serious and solemn in manner"},
+      {"id": "oewn-sober__5.00.00.colorless.02", "gloss": "lacking brightness or colour"},
+      {"id": "oewn-sober__2.30.01..", "gloss": "become more realistic"}
+    ],
+    "stratum": [
+      {"id": "oewn-stratum__1.15.00..", "gloss": "a parallel layer of material such as sedimentary rock"},
+      {"id": "oewn-stratum__1.14.00..", "gloss": "people sharing the same social or economic status"},
+      {"id": "oewn-stratum__1.09.00..", "gloss": "an abstract level of meaning or depth"},
+      {"id": "oewn-stratum__1.09.01..", "gloss": "a subgroup in a stratified sample"}
+    ],
+    "liable": [
+      {"id": "oewn-liable__5.00.00.likely.00", "gloss": "at risk of something, usually unpleasant"},
+      {"id": "oewn-liable__5.00.01.nonexempt.00", "gloss": "subject to legal action"},
+      {"id": "oewn-liable__5.00.00.susceptible.00", "gloss": "likely to be affected by something"},
+      {"id": "oewn-liable__5.00.00.responsible.00", "gloss": "held legally responsible"}
+    ],
+    "sublime": [
+      {"id": "oewn-sublime__5.00.00.glorious.00", "gloss": "inspiring awe"},
+      {"id": "oewn-sublime__5.00.00.sacred.00", "gloss": "worthy of adoration or reverence"},
+      {"id": "oewn-sublime__5.00.00.noble.01", "gloss": "of high moral or intellectual value"},
+      {"id": "oewn-sublime__5.00.00.maximal.00", "gloss": "greatest or extreme in degree"}
+    ],
+    "temper": [
+      {"id": "oewn-temper__1.12.00..", "gloss": "a habitual or temporary state of feeling"},
+      {"id": "oewn-temper__1.07.02..", "gloss": "a disposition to uncontrolled anger"},
+      {"id": "oewn-temper__1.07.01..", "gloss": "the hardness and elasticity of a metal"},
+      {"id": "oewn-temper__2.30.00..", "gloss": "make something more moderate or acceptable"}
+    ],
+    "warrant": [
+      {"id": "oewn-warrant__1.10.00..", "gloss": "a court order authorizing police action"},
+      {"id": "oewn-warrant__1.10.02..", "gloss": "formal and explicit approval"},
+      {"id": "oewn-warrant__2.32.00..", "gloss": "provide adequate grounds to justify something"},
+      {"id": "oewn-warrant__2.32.01..", "gloss": "guarantee quality, accuracy or condition"}
+    ]
+  }
+}
