@@ -3,11 +3,12 @@ local Tokens = require("lexiread/wsd/tokens")
 local Scoring = {}
 
 function Scoring.reject(content, entry)
+    if type(entry) ~= "table" or type(entry.senses) ~= "table" or #entry.senses == 0 then
+        return { status = "no_senses", scores = {}, ranking = {},
+                 context_tokens = content and content.context_tokens or 0 }
+    end
     if not content or content.status ~= "ready" then
         return { status = content and content.status or "no_context", scores = {}, ranking = {}, context_tokens = 0 }
-    end
-    if type(entry) ~= "table" or type(entry.senses) ~= "table" or #entry.senses == 0 then
-        return { status = "no_senses", scores = {}, ranking = {}, context_tokens = content.context_tokens or 0 }
     end
 end
 

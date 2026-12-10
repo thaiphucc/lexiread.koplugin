@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.wsd.annotate import lock_candidates, make_review_rows, validate_reviews, write_blind_blocks
+from tools.wsd.annotate import lock_candidates, make_review_rows, require_review_gate, validate_reviews, write_blind_blocks
 
 
 def candidate(identifier="book:bank:2", split="dev"):
@@ -57,6 +57,13 @@ class AnnotationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             blocks = write_blind_blocks(review_batch(51), "development", Path(directory))
         self.assertEqual([block["rows"] for block in blocks], [50, 1])
+
+    def test_development_review_gate_rejects_insufficient_clear_labels(self):
+        with self.assertRaisesRegex(ValueError, "requires 60 clear"):
+            require_review_gate([{"review_status": "clear"}] * 59, "development")
+
+    def test_final_review_gate_accepts_200_clear_labels(self):
+        self.assertEqual(require_review_gate([{"review_status": "clear"}] * 200, "holdout"), 200)
 
 
     def test_review_cannot_replace_candidate_sense_ids(self):

@@ -155,6 +155,16 @@ def validate_reviews(originals, first, second, adjudication):
     return results
 
 
+def require_review_gate(labels, split):
+    if split not in {"development", "holdout"}:
+        raise ValueError(f"Unknown review split: {split}")
+    clear = sum(row["review_status"] == "clear" for row in labels)
+    minimum = 60 if split == "development" else 200
+    if clear < minimum:
+        raise ValueError(f"{split} gate requires {minimum} clear labels; found {clear}")
+    return clear
+
+
 def read_csv(path):
     with Path(path).open(encoding="utf-8-sig", newline="") as source:
         return list(csv.DictReader(source))
@@ -267,16 +277,20 @@ def main():
         indexed(labels, "locked label")
         if {row["candidate_id"] for row in labels} != cases.keys():
             raise ValueError("Locked labels do not match corpus split")
-        clear = sum(row["review_status"] == "clear" for row in labels)
-        minimum = 60 if manifest["split"] == "development" else 200
-        if clear < minimum:
-            raise ValueError(f"{manifest['split']} gate requires {minimum} clear labels; found {clear}")
+        clear = require_review_gate(labels, manifest["split"])
+        gate_name = "development-review-lock.json" if manifest["split"] == "development" else "final-review-lock.json"
+        gate_path = args.out.parent / gate_name
+        if args.out.exists() or gate_path.exists():
+            raise FileExistsError("Refusing to overwrite a locked review or its gate")
         output = {"schema": "lexiread-wsd-reviewed-corpus-v1", "split": manifest["split"],
                   "corpus_sha256": manifest["corpus_sha256"], "review_protocol_sha256": file_sha256(args.source_dir / "manifest.json"),
                   "reviewers": {"first": args.first_reviewer, "second": args.second_reviewer, "adjudicator": args.adjudicator},
                   "review_blocks": review_blocks,
                   "cases": [dict(cases[row["candidate_id"]], label=row) for row in labels]}
         write_json(args.out, output)
+        write_json(gate_path, {"schema": "lexiread-wsd-review-gate-v1", "split": manifest["split"],
+                               "corpus_sha256": manifest["corpus_sha256"], "clear": clear,
+                               "total": len(labels), "locked_sha256": file_sha256(args.out)})
         print(f"LOCKED REVIEWS split={manifest['split']} clear={clear} total={len(labels)}")
 
 
