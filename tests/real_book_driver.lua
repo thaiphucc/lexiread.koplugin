@@ -154,6 +154,11 @@ function D.gotoTarget(hit)
     D.waitReader(10)
     local boxes = D.ui.document:getScreenBoxesFromPositions(hit.start, hit["end"], true)
     assert(boxes and boxes[1], "Target has no visible selection box")
+    local area = D.ui.view.visible_area
+    for index, box in ipairs(boxes) do
+        logger.info("LEXIREAD REAL BOOK TARGET BOX", index, hit.start, box.x, box.y,
+            box.w, box.h, area.w, area.h, #boxes)
+    end
     return boxes[1], D.ui.document:getCurrentPage(true)
 end
 
@@ -185,6 +190,10 @@ function D.waitForRendered(word, want_hint, seconds)
                     "stats", stats and stats.scanned, stats and stats.eligible,
                     stats and stats.selected, stats and #stats.misses,
                     "rendered", D.overlay.rendered and #D.overlay.rendered)
+                for _, item in ipairs(D.overlay.rendered or {}) do
+                    logger.warn("LEXIREAD REAL BOOK RENDERED ITEM", item.word.key,
+                        item.word.text, item.hint_box ~= nil, item.hint_text)
+                end
             end
         end)
     end)
@@ -290,16 +299,19 @@ function D.popupFor(word, previous)
 end
 
 function D.assertPopupSource(popup, source, word)
-    local found
+    local found = {}
     for _, result in ipairs(popup.results or {}) do
+        found[#found + 1] = tostring(result.dict) .. ":"
+            .. tostring(result.no_result == true) .. ":"
+            .. tostring(type(result.definition) == "string" and #result.definition or 0)
         if result.dict == source and not result.no_result then
             assert(type(result.definition) == "string" and result.definition ~= "",
                 "Empty definition for " .. word)
-            found = true
-            break
+            return true
         end
     end
-    assert(found, "No dictionary result from " .. source .. " for " .. word)
+    error("No dictionary result from " .. source .. " for " .. word
+        .. "; results: " .. table.concat(found, ", "))
 end
 
 function D.tapItem(item)
@@ -317,6 +329,26 @@ local function writeJson(path, value)
     file:close()
 end
 D.writeJson = writeJson
+
+function D.assertFullPagination()
+    local document = assert(D.ui.document, "No live document for pagination")
+    assert(not document:isPartialRerenderingEnabled(), "CRE partial rendering is enabled")
+    assert(not document:isRerenderingDelayed(), "CRE has not finished rendering the document")
+    return document
+end
+
+local function disablePartialRerendering()
+    local rolling = assert(D.ui.rolling, "The real book must use ReaderRolling")
+    local document = D.ui.document
+    -- Stopping ReaderRolling's automation alone leaves CRE rendering chapters
+    -- on demand. Use the same native switch as KOReader's reader menu.
+    rolling.partial_rerendering = false
+    rolling:tearDownRerenderingAutomation()
+    if document:enablePartialRerendering(false) then
+        rolling:onUpdatePos()
+    end
+    D.assertFullPagination()
+end
 
 function D.open()
     if not G_reader_settings:has("color_rendering") then
@@ -349,6 +381,14 @@ function D.open()
     assert(D.ui.document.file:match("%.epub$"), "Open a real EPUB")
     assert(D.ui.view.view_mode == "page", "The real book must open in page mode")
     assert(D.ui.document:getVisiblePageCount() == 1, "Use one visible page")
+    D.waitFor("enabled dictionary " .. D.dictionary, 15, function()
+        for _, name in ipairs(D.ui.dictionary.enabled_dict_names or {}) do
+            if name == D.dictionary then return true end
+        end
+        return false
+    end)
+    logger.info("LEXIREAD REAL BOOK DICTIONARY READY", D.dictionary,
+        D.ui.dictionary.data_dir, #D.ui.dictionary.enabled_dict_names)
     D.plugin = assert(D.ui.lexiread, "ReaderUI did not load LexiRead")
     D.overlay = assert(D.plugin.overlay, "LexiRead did not register the EPUB overlay")
     D.store = D.plugin:database()
@@ -363,60 +403,30 @@ function D.open()
     assert(D.plugin:wordLabelsAvailable(), "Word labels must be available")
     D.plugin:changeSetting("auto_hints", 1)
     D.plugin:changeSetting("auto_hint_min_band", D.min_band)
-    -- Rapid page walks and line-spacing changes can trigger CRE's background
-    -- rerender automation. In a disposable probe that reloads the document
-    -- and invalidates every native XPointer, so keep rendering synchronous.
-    if D.ui.rolling then
-        D.ui.rolling.partial_rerendering = false
-        if D.ui.rolling.tearDownRerenderingAutomation then
-            D.ui.rolling:tearDownRerenderingAutomation()
-        end
-    end
-    local line_spacing = tonumber(os.getenv("LEXIREAD_REAL_BOOK_LINE_SPACING"))
-    local font_size = tonumber(os.getenv("LEXIREAD_REAL_BOOK_FONT_SIZE"))
-    if font_size or line_spacing then
-        D.setLayout(font_size, line_spacing)
+    disablePartialRerendering()
+    if D.font_size or D.line_spacing then
+        D.setLayout(D.font_size, D.line_spacing)
     end
     return D
 end
 
 function D.setLayout(font_size, line_spacing)
     D.waitReader(15)
-    if font_size and D.ui.font and D.ui.font.onSetFontSize then
-        D.ui.font:onSetFontSize(font_size)
+    disablePartialRerendering()
+    local font = assert(D.ui.font, "Reader has no font settings")
+    local layout = D.currentLayout()
+    if font_size and font_size ~= layout.font_size then
+        font:onSetFontSize(font_size)
     end
-    if line_spacing and D.ui.font and D.ui.font.onSetLineSpace then
-        D.ui.font:onSetLineSpace(line_spacing)
+    if line_spacing and line_spacing ~= layout.line_spacing then
+        font:onSetLineSpace(line_spacing)
     end
-    -- CRE paginates lazily: consecutive identical page counts can still
-    -- be a laid-out prefix, not the full book. Drive rendering to the
-    -- current last page until the count stops growing, then confirm it
-    -- once more from the reached end of the book.
-    local count = D.ui.document:getPageCount(true)
-    local confirmed = 0
-    for _ = 1, 100 do
-        local navigated = false
-        if D.ui.rolling and D.ui.document then
-            navigated = pcall(function() D.ui.rolling:onGotoPage(count) end)
-        end
-        if not navigated then
-            assert(D.ui.document, "Reader document disappeared during layout settle")
-            D.ui.document:gotoPage(count)
-        end
-        D.flush()
-        local current = D.ui.document:getCurrentPage(true)
-        local grown = D.ui.document:getPageCount(true)
-        logger.info("LEXIREAD REAL BOOK SETTLE", D.book,
-            "jump", count, "current", current, "grown", grown)
-        if current == count and grown == count then
-            confirmed = confirmed + 1
-            if confirmed >= 2 then break end
-        else
-            confirmed = 0
-            count = grown
-        end
-    end
-    assert(confirmed >= 2, "Pagination did not settle")
+    D.flush()
+    D.waitReader(15)
+    D.assertFullPagination()
+    local applied = D.currentLayout()
+    assert(not font_size or applied.font_size == font_size, "Font size did not apply")
+    assert(not line_spacing or applied.line_spacing == line_spacing, "Line spacing did not apply")
     D.plugin:refreshOverlay(true)
     D.flush()
 end
@@ -442,10 +452,18 @@ function D.fail(err)
     UIManager:quit(1)
 end
 
-function D.run(task)
+function D.run(task, recordFailure)
     local co = coroutine.create(function()
         local ok, err = xpcall(task, debug.traceback)
-        if not ok then D.fail(err); return end
+        if not ok then
+            if recordFailure then
+                local recorded, failure = pcall(recordFailure, err)
+                if not recorded then
+                    logger.err("Could not write real-book failure report", failure)
+                end
+            end
+            D.fail(err)
+        end
     end)
     local function step()
         local ok, delay = coroutine.resume(co)

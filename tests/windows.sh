@@ -2,7 +2,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-app="$HOME/lexiread-test/install/lib/koreader"
+source "$root/tests/harness.sh"
+app="$test_root/install/lib/koreader"
 fixtures="$root/.lexiread-local/fixtures"
 action=test
 profile=stock
@@ -13,11 +14,11 @@ if [[ "$action" == test ]]; then
     cd "$app"
     exec ./luajit -l setupkoenv "$root/tests/run.lua" "$root" "$@"
 fi
+en_en="$(python3 "$root/tools/fetch_dictionary.py" --directory)"
 if [[ "$action" == dictionaries ]]; then
     cd "$app"
     names=("LexiRead Test English" "LexiRead Test HTML" "GNU GCIDE Test" "Princeton WordNet Test")
     folders=(dictionary dictionary-html dictionary-gcide dictionary-wn)
-    en_en="$root/.lexiread-local/dicts/en-en/en-en"
     if [[ -f "$en_en/en-en.ifo" ]]; then
         names+=("en-en")
         folders+=("$en_en")
@@ -45,7 +46,6 @@ if [[ "$action" == real-world ]]; then
     python3 "$root/tests/real_world.py" "$root/.lexiread-local/books"
     python3 "$root/tests/make_fixtures.py" "$fixtures" \
         --dictd-directory /usr/share/dictd --words "$root/.lexiread-local/books/real_words.txt"
-    en_en="$root/.lexiread-local/dicts/en-en/en-en"
     if [[ ! -f "$en_en/en-en.ifo" ]]; then
         printf 'Missing en-en; run python tools/fetch_dictionary.py\n' >&2
         exit 2
@@ -83,29 +83,36 @@ fi
 if [[ "$action" == showcase-empty || "$action" == showcase-populated ]]; then
     cd "$app"
     if [[ "$action" == showcase-empty ]]; then
-        mkdir -p "$HOME/lexiread-test/profiles"
-        KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/showcase-empty.XXXXXXXX")"
+        harness_new_profile showcase-empty
         mkdir -p "$KO_HOME"/{patches,plugins,data/dict,books}
         cp -a "$root/lexiread.koplugin" "$KO_HOME/plugins/"
         cp -a "$root/.lexiread-local/fixtures/dictionary" "$KO_HOME/data/dict/dictionary"
-        cp -a "$root/.lexiread-local/dicts/en-en/en-en" "$KO_HOME/data/dict/en-en"
+        harness_link_en_en "$en_en" "$KO_HOME/data/dict/en-en"
         cp "$root/.lexiread-local/fixtures/"*.epub "$KO_HOME/books/"
         mode=empty
     else
-        KO_HOME="$(ls -dt "$HOME/lexiread-test/profiles/stock-probe."* 2>/dev/null | head -1)"
-        [[ -n "$KO_HOME" ]] || { printf 'No populated stock-probe profile found\n' >&2; exit 2; }
+        KO_HOME=""
+        for candidate in "$test_root/profiles"/stock-probe.*; do
+            if [[ -d "$candidate" && ( -z "$KO_HOME" || "$candidate" -nt "$KO_HOME" ) ]]; then
+                KO_HOME="$candidate"
+            fi
+        done
+        [[ -n "$KO_HOME" ]] || {
+            printf 'No retained stock-probe profile found. Run LEXIREAD_KEEP_PROFILE=1 bash tests/windows.sh probe stock first.\n' >&2
+            exit 2
+        }
         rm -rf "$KO_HOME/plugins/lexiread.koplugin"
         cp -a "$root/lexiread.koplugin" "$KO_HOME/plugins/"
         mode=populated
     fi
-    mkdir -p "$KO_HOME/patches"
-    cp "$root/tests/showcase_probe.lua" "$KO_HOME/patches/2-lexiread-showcase.lua"
     export KO_HOME
     export LEXIREAD_SHOWCASE="$mode"
     export LEXIREAD_NATIVE_SCREENSHOTS="$root/.lexiread-local/ux/showcase-$mode"
     rm -rf "$LEXIREAD_NATIVE_SCREENSHOTS"
-    mkdir -p "$LEXIREAD_NATIVE_SCREENSHOTS"
+    mkdir -p "$LEXIREAD_NATIVE_SCREENSHOTS" "$KO_HOME/patches"
     log="$LEXIREAD_NATIVE_SCREENSHOTS/probe.log"
+    cp "$root/tests/showcase_probe.lua" "$KO_HOME/patches/2-lexiread-showcase.lua"
+    export KO_HOME
     if ./reader.lua "$KO_HOME/books/first.epub" > "$log" 2>&1; then
         grep -E 'LEXIREAD SHOWCASE PASS' "$log"
     else
@@ -130,11 +137,10 @@ if [[ "$action" == probe-real ]]; then
         simpleui) companion=simpleui ;;
         *) printf 'Unknown profile: %s\n' "$profile" >&2; exit 2 ;;
     esac
-    mkdir -p "$HOME/lexiread-test/profiles"
-    KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/$profile-real.XXXXXXXX")"
+    harness_new_profile "$profile-real"
     mkdir -p "$KO_HOME"/{patches,plugins,data/dict,books}
     cp "$root/tests/real_book_showcase.lua" "$KO_HOME/patches/2-lexiread-real-book-probe.lua"
-    ln -sfn "$root/.lexiread-local/dicts/en-en/en-en" "$KO_HOME/data/dict/en-en"
+    harness_link_en_en "$en_en" "$KO_HOME/data/dict/en-en"
     cp "$book_path" "$KO_HOME/books/$(basename "$book_path")"
     ln -sfn "${LEXIREAD_PLUGIN_SOURCE:-$root/lexiread.koplugin}" "$KO_HOME/plugins/lexiread.koplugin"
     companion_zip="$root/.lexiread-local/$companion.koplugin.zip"
@@ -172,7 +178,7 @@ real_book_setup() {
     local profile_dir="$1"
     mkdir -p "$profile_dir"/{patches,plugins,data/dict,books}
     cp "$root/tests/real_book_driver.lua" "$profile_dir/patches/"
-    ln -sfn "$root/.lexiread-local/dicts/en-en/en-en" "$profile_dir/data/dict/en-en"
+    harness_link_en_en "$en_en" "$profile_dir/data/dict/en-en"
     cp "$book_path" "$profile_dir/books/"
     ln -sfn "${LEXIREAD_PLUGIN_SOURCE:-$root/lexiread.koplugin}" \
         "$profile_dir/plugins/lexiread.koplugin"
@@ -193,11 +199,12 @@ real_book_setup() {
     printf 'return { color_rendering = false }\n' > "$profile_dir/settings.reader.lua"
 }
 
-run_real_book_once() {
+run_real_book_once() (
     local mode="$1" target="$2" output="$3" marker="$4"
     local profile_dir
-    profile_dir="$(mktemp -d "$HOME/lexiread-test/profiles/$host-real-$book_name.XXXXXXXX")"
-    real_book_setup "$profile_dir"
+    harness_new_profile "$host-real-$book_name" || return
+    profile_dir="$KO_HOME"
+    real_book_setup "$profile_dir" || return
     cp "$root/tests/real_book_probe.lua" "$profile_dir/patches/2-lexiread-real-book-probe.lua"
     mkdir -p "$output/screenshots"
     (
@@ -223,7 +230,7 @@ run_real_book_once() {
     fi
     tail -n 60 "$output/probe.log" >&2
     return 1
-}
+)
 
 if [[ "$action" == probe-real-multi || "$action" == sweep-real ]]; then
     book_name="${1:?usage: windows.sh probe-real-multi|sweep-real <book> [target]}"
@@ -235,9 +242,8 @@ if [[ "$action" == probe-real-multi || "$action" == sweep-real ]]; then
     esac
     book_path="$root/.lexiread-local/books/$book_name.epub"
     [[ -f "$book_path" ]] || { printf 'Missing book: %s\n' "$book_path" >&2; exit 2; }
-    mkdir -p "$HOME/lexiread-test/profiles"
     if [[ "$action" == sweep-real ]]; then
-        KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/$host-real-$book_name.XXXXXXXX")"
+        harness_new_profile "$host-real-$book_name"
         real_book_setup "$KO_HOME"
         cp "$root/tests/real_book_sweep.lua" "$KO_HOME/patches/2-lexiread-real-book-probe.lua"
         export KO_HOME
@@ -248,9 +254,11 @@ if [[ "$action" == probe-real-multi || "$action" == sweep-real ]]; then
         export LEXIREAD_REAL_BOOK_TSV="$root/tests/fixtures/real_book_words.tsv"
         export LEXIREAD_REAL_BOOK_OUTPUT="$root/.lexiread-local/word-labels/real-books/$book_name${LEXIREAD_REAL_BOOK_OUTPUT_SUFFIX:-}"
         export LEXIREAD_REAL_BOOK_AUTO_MIN_BAND="${LEXIREAD_REAL_BOOK_AUTO_MIN_BAND:-5}"
+        export LEXIREAD_REAL_BOOK_LINE_SPACING="${LEXIREAD_REAL_BOOK_LINE_SPACING:-175}"
         export LEXIREAD_REAL_BOOK_FONT_SIZE="${LEXIREAD_REAL_BOOK_FONT_SIZE:-}"
         export LEXIREAD_NATIVE_PROBE_DICT=en-en
         export LEXIREAD_NATIVE_SCREENSHOTS="$LEXIREAD_REAL_BOOK_OUTPUT/screenshots"
+        rm -rf "$LEXIREAD_REAL_BOOK_OUTPUT"
         mkdir -p "$LEXIREAD_REAL_BOOK_OUTPUT" "$LEXIREAD_NATIVE_SCREENSHOTS"
         cd "$app"
         log="$LEXIREAD_REAL_BOOK_OUTPUT/probe.log"
@@ -397,13 +405,12 @@ if [[ ! -f "$book_source" ]]; then
     exit 2
 fi
 
-export KO_HOME="$HOME/lexiread-test/profiles/$profile"
+export KO_HOME="$test_root/profiles/$profile"
 if [[ "$action" == launch && ( "$book" == alice || "$book" == sherlock ) ]]; then
-    KO_HOME="$HOME/lexiread-test/profiles/$profile-real-books"
+    KO_HOME="$test_root/profiles/$profile-real-books"
 fi
 if [[ "$action" == probe ]]; then
-    mkdir -p "$HOME/lexiread-test/profiles"
-    KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/$profile-probe.XXXXXXXX")"
+    harness_new_profile "$profile-probe"
     mkdir -p "$KO_HOME/patches"
     cp "$root/tests/native_probe.lua" "$KO_HOME/patches/2-lexiread-native-probe.lua"
     export LEXIREAD_NATIVE_PROBE=1
@@ -432,8 +439,8 @@ for dictionary in "$fixtures"/dictionary*; do
     cp -a "$dictionary" "$KO_HOME/data/dict/"
 done
 if [[ "${dictionary_name:-}" == "en-en" || "$action" == launch ]] \
-    && [[ -d "$root/.lexiread-local/dicts/en-en/en-en" ]]; then
-    cp -a "$root/.lexiread-local/dicts/en-en/en-en" "$KO_HOME/data/dict/en-en"
+    && [[ -f "$en_en/en-en.ifo" ]]; then
+    harness_link_en_en "$en_en" "$KO_HOME/data/dict/en-en"
 fi
 cp "$fixtures/"*.epub "$KO_HOME/books/"
 if [[ "$book" == alice || "$book" == sherlock ]]; then

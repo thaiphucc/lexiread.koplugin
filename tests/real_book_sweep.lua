@@ -9,9 +9,8 @@ local UIManager = require("ui/uimanager")
 local Event = require("ui/event")
 local logger = require("logger")
 
-local targets = D.readTargets()
+local targets = {}
 local target_by_word = {}
-for _, entry in ipairs(targets) do target_by_word[entry.word] = entry end
 
 local report = {
     book = D.book,
@@ -22,13 +21,26 @@ local report = {
     misses = {},
     target_paint = {},
     target_misses = {},
+    non_rendered_pages = {},
+    page_aliases = {},
+    status = "running",
     elapsed_seconds = 0,
 }
 local seen_targets = {}
 local started = os.clock()
+local visited, hidden, aliases, last_page = 0, 0, 0, 0
 
 local required_targets = {}
 local below_threshold_targets = {}
+
+local function checkpoint()
+    report.elapsed_seconds = os.clock() - started
+    report.visited = visited
+    report.hidden = hidden
+    report.aliases = aliases
+    report.last_page = last_page
+    D.writeJson(D.output .. "/sweep-report.json", report)
+end
 
 local function recordTarget(word, page, item)
     if not target_by_word[word] then return end
@@ -51,20 +63,9 @@ local function recordTarget(word, page, item)
 end
 
 D.run(function()
+    targets = D.readTargets()
+    for _, entry in ipairs(targets) do target_by_word[entry.word] = entry end
     D.open()
-    -- CRE's background rerender automation can reload the document while the
-    -- sweep is paging. Disable partial rerendering and wait for any pending
-    -- reload to finish before walking pages.
-    if D.ui.rolling then
-        D.ui.rolling.partial_rerendering = false
-        D.ui.rolling:tearDownRerenderingAutomation()
-    end
-    local waited = 0
-    while not D.ui.document and waited < 100 do
-        coroutine.yield(0.1)
-        waited = waited + 1
-    end
-    assert(D.ui.document, "Reader document disappeared after setup")
     D.plugin:changeSetting("auto_hints", 1)
     D.plugin:changeSetting("auto_hint_min_band", D.min_band)
     D.plugin:changeSetting("auto_hint_include_specialist", 1)
@@ -84,13 +85,13 @@ D.run(function()
             below_threshold_targets[entry.word] = labels.band
         end
     end
-    local total = D.ui.document:getPageCount(true)
+    local total = D.assertFullPagination():getPageCount(true)
     assert(total > 0, "Book has no pages")
     local walk_layout = D.currentLayout()
+    report.walk_layout = walk_layout
+    report.initial_page_count = total
     report.page_count = total
-    report.non_rendered_pages = {}
-    report.page_aliases = {}
-    local visited, hidden, aliases, last_page = 0, 0, 0, 0
+    local covered, page_starts = {}, {}
     local function pageStart(page)
         local document = D.ui.document
         if document.hide_nonlinear_flows then
@@ -101,6 +102,7 @@ D.run(function()
     local function hasVisibleWords(xpointer)
         if not xpointer or xpointer == "" then return false end
         local document = D.ui.document
+        if not document:isXPointerInCurrentPage(xpointer) then return false end
         local start = document:getPrevVisibleWordStart(xpointer) or xpointer
         local finish = document:getNextVisibleWordEnd(start)
         if not finish then return false end
@@ -134,17 +136,10 @@ D.run(function()
         D.refreshReader()
         return D.ui.document and D.ui.document:getCurrentPage(true)
     end
-    local function checkpoint()
-        report.elapsed_seconds = os.clock() - started
-        report.visited = visited
-        report.hidden = hidden
-        report.aliases = aliases
-        report.last_page = last_page
-        D.writeJson(D.output .. "/sweep-report.json", report)
-    end
     local reloads = 0
     local page = 1
     while page <= total do
+        report.current_page = page
         D.refreshReader()
         local ok, current = pcall(gotoPage, page)
         if not ok or not D.ui.document then
@@ -168,11 +163,13 @@ D.run(function()
             end
             assert(D.ui.document and D.ui.rolling,
                 "Reader document did not recover at page " .. page)
+            D.assertFullPagination()
             D.flush()
             current = gotoPage(page)
         end
         assert(D.ui.document, "Reader document disappeared before page " .. page)
         local first = pageStart(page)
+        page_starts[page] = first
         if current ~= page then
             local native = D.ui.document:getPageXPointer(page)
             assert(native and native ~= "", "No XPointer fallback for page " .. page)
@@ -192,10 +189,14 @@ D.run(function()
             logger.info("LEXIREAD REAL BOOK SWEEP ALIAS", D.book, page,
                 "visible", current)
         elseif current ~= page then
-            hidden = hidden + 1
+            local document = D.ui.document
+            local is_hidden = document:hasHiddenFlows() and document:getPageFlow(page) > 0
             report.non_rendered_pages[#report.non_rendered_pages + 1] = {
                 page = page, visible_page = current, xpointer = first,
+                reason = is_hidden and "nonlinear flow hidden by reader" or "page not reached",
             }
+            assert(is_hidden, "Could not reach visible page " .. page)
+            hidden = hidden + 1
             last_page = page
             logger.info("LEXIREAD REAL BOOK SWEEP HIDDEN", D.book, page,
                 "visible", current)
@@ -204,21 +205,29 @@ D.run(function()
             assert(D.ui.document:getVisiblePageCount() == 1, "Spread mode appeared during sweep")
             assert(UIManager:getTopmostVisibleWidget() == D.ui, "A dialog blocked page " .. page)
             D.plugin:invalidatePage()
-            D.waitFor("overlay page " .. page, 5, function()
+            local page_cache = D.waitFor("overlay page " .. page, 5, function()
                 D.flush()
-                local cache = D.overlay.page
-                return cache and cache.number == current
-            end)
-            local page_cache = D.overlay.page
-            local stats = page_cache and page_cache.number == current and page_cache.stats
-            if not stats then
-                stats = { scanned = 0, eligible = 0, selected = 0, misses = {} }
-                report.non_rendered_pages[#report.non_rendered_pages + 1] = {
-                    page = page, visible_page = current, xpointer = first,
-                    reason = "no overlay text",
+                local overlay = D.overlay
+                local document = D.ui.document
+                local live_page = document:getCurrentPage(true)
+                local cache = overlay.page
+                if live_page == page and cache and cache.number == page and cache.stats
+                    and cache.pos == document:getCurrentPos() and overlay.rendered and not overlay.failed then
+                    report.overlay_wait = nil
+                    return cache
+                end
+                report.overlay_wait = {
+                    page = page, visible_page = live_page, xpointer = first,
+                    next_xpointer = page < total and pageStart(page + 1) or nil,
+                    cache_page = cache and cache.number or nil,
+                    partial_rendering = document:isPartialRerenderingEnabled(),
+                    paint_failed = overlay.failed == true,
+                    paint_attempted = overlay.rendered ~= nil,
                 }
-            end
-            local rendered = D.overlay.rendered or {}
+                assert(not overlay.failed, "Word Wise paint failed on page " .. page)
+            end)
+            local stats = page_cache.stats
+            local rendered = D.overlay.rendered
             local automatic = 0
             for _, item in ipairs(rendered) do
                 if item.auto then
@@ -257,6 +266,7 @@ D.run(function()
                 end
             end
             visited = visited + 1
+            covered[page] = true
             last_page = page
             if page == 1 or page == total or page % 25 == 0 then
                 report.pages[#report.pages + 1] = {
@@ -269,23 +279,44 @@ D.run(function()
                     "selected", stats.selected, "painted", automatic)
             end
         end
-        if page % 50 == 0 then coroutine.yield(0) end
-        page = page + 1
-        if page > total then
-            -- CRE pagination is prefix-stable: newly laid-out pages only
-            -- extend the book, so visit every discovered page.
-            local grown = D.ui.document:getPageCount(true)
-            if grown > total then
-                logger.info("LEXIREAD REAL BOOK SWEEP GROWTH", D.book, total, grown)
-                total = grown
+        if page % 50 == 0 then
+            checkpoint()
+            coroutine.yield(0)
+        end
+        if page == total then
+            local document = D.assertFullPagination()
+            local last_visible = document:hasHiddenFlows() and document:getLastLinearPage() or page
+            if document:getCurrentPage(true) ~= last_visible then
+                assert(gotoPage(last_visible) == last_visible, "Could not render the last visible page")
+            end
+            local after = gotoPage(page + 1)
+            D.waitReader(5)
+            local count = D.assertFullPagination():getPageCount(true)
+            report.end_check = {
+                attempted_page = page + 1, landed_page = after,
+                last_visible_page = last_visible, page_count = count,
+            }
+            assert(count >= total, "Page count shrank during the sweep")
+            if count > total then
+                for previously_walked = 1, total do
+                    assert(pageStart(previously_walked) == page_starts[previously_walked],
+                        "Page start moved during the sweep at page " .. previously_walked)
+                end
+                logger.info("LEXIREAD REAL BOOK SWEEP GROWTH", D.book, total, count)
+                total = count
                 report.page_count = total
+            else
+                assert(after == last_visible and D.ui.document:getCurrentPage(true) == last_visible,
+                    "The page after the reported end did not stay at the last visible page")
             end
         end
+        page = page + 1
     end
-    report.visited = visited
-    report.hidden = hidden
-    report.aliases = aliases
-    report.last_page = last_page
+    report.current_page = nil
+    checkpoint()
+    for alias, visible_page in pairs(report.page_aliases) do
+        assert(covered[visible_page], "Alias " .. alias .. " points to an unchecked page " .. visible_page)
+    end
     assert(visited + hidden + aliases == total, "Did not account for every page")
     assert(last_page == total, "Did not reach the final page")
     assert(#report.false_paints == 0, "False automatic paints detected")
@@ -293,7 +324,6 @@ D.run(function()
     local fallback_layouts = { 22, 24, 26, 28, 30, 32, 36 }
     if D.font_size then fallback_layouts = { D.font_size } end
     local fallback_layout_changed = false
-    report.walk_layout = walk_layout
     for word in pairs(required_targets) do
         if not seen_targets[word] then
             -- The ordinary page walk may rank a target out at every
@@ -372,16 +402,16 @@ D.run(function()
     if fallback_layout_changed then
         D.setLayout(walk_layout.font_size, walk_layout.line_spacing)
     end
-    local final_page_count = D.ui.document:getPageCount(true)
-    assert(final_page_count == total,
-        "Page count after fallback differs from the walked page count: "
-            .. tostring(total) .. " -> " .. tostring(final_page_count))
+    local final_page_count = D.assertFullPagination():getPageCount(true)
     report.final_page_count = final_page_count
     report.final_layout = D.currentLayout()
     report.below_threshold_targets = below_threshold_targets
-    report.elapsed_seconds = os.clock() - started
+    checkpoint()
+    assert(final_page_count == total,
+        "Page count after fallback differs from the walked page count: "
+            .. tostring(total) .. " -> " .. tostring(final_page_count))
     report.status = #report.target_misses == 0 and "pass" or "target_miss"
-    D.writeJson(D.output .. "/sweep-report.json", report)
+    checkpoint()
     assert(#report.target_misses == 0,
         "Mandatory targets did not paint: " .. table.concat(report.target_misses, ", "))
     logger.info("LEXIREAD REAL BOOK SWEEP PASS", D.book,
@@ -390,4 +420,8 @@ D.run(function()
         "seconds", string.format("%.2f", report.elapsed_seconds))
     D.finish("LEXIREAD REAL BOOK SWEEP PASS", "pages", visited,
         "targets", #targets, "false_painted", 0)
+end, function(err)
+    if report.status == "running" then report.status = "fail" end
+    report.failure = err
+    checkpoint()
 end)

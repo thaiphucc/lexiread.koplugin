@@ -173,6 +173,11 @@ local function manualCase(entry)
     popup:onClose()
     D.ui.highlight:clear()
     D.flush()
+    local manual_row = D.store:getWord(word)
+    logger.info("LEXIREAD REAL BOOK MANUAL STATE", word,
+        manual_row and manual_row.lookup_count, D.plugin.threshold,
+        D.store:getSetting("lookup_threshold"), D.plugin.overlay.enabled,
+        tostring(D.plugin.overlay.eligible[word]), tostring(D.plugin:hintFor(word)))
     local item, attempts
     for _, found in ipairs(D.findTargets(word)) do
         for _, position in ipairs({ 1, 2 }) do

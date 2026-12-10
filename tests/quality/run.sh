@@ -2,7 +2,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-default_runtime="${HOME:-$root/.lexiread-local/koreader-runtime}/lexiread-test/install/lib/koreader"
+source "$root/tests/harness.sh"
+default_runtime="$test_root/install/lib/koreader"
 
 case "${1:-}" in
     test)
@@ -32,9 +33,7 @@ case "${1:-}" in
         mkdir -p "$out"
         export LEXIREAD_QUALITY_OUTPUT
         LEXIREAD_QUALITY_OUTPUT="$(mktemp -d "$(realpath "$out")/lookups.XXXXXXXX")"
-        mkdir -p "$HOME/lexiread-test/profiles"
-        export KO_HOME
-        KO_HOME="$(mktemp -d "$HOME/lexiread-test/profiles/quality-lookups.XXXXXXXX")"
+        harness_new_profile quality-lookups
         export EMULATE_READER=1
         export LEXIREAD_QUALITY_HOST="$host"
         export LEXIREAD_QUALITY_COLOR="${LEXIREAD_QUALITY_COLOR:-0}"
