@@ -84,5 +84,6 @@ Document the resulting coverage gap.
 
 `.github/workflows/check.yml` runs the portable regression and builds/checks the
 installable ZIP. It does not require private books, dictionaries, credentials,
-or emulator profiles. Tag jobs create a draft release; publication remains an
-explicit separate action.
+or emulator profiles. Tag jobs create a draft release only. Publication is a
+separate agent action after the applicable evidence and exact merged-candidate
+checks in the [release gate](../docs/product-quality.md#automatic-merge-and-publication).

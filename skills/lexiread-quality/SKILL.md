@@ -35,4 +35,4 @@ Validate public-facing feature claims against the current implementation and evi
 
 ## Verification and publication
 
-Fix in-scope failures and rerun the failing checks. Report the commands, observed results, screenshot paths where relevant, and any checks still missing. Keep a release in draft until the release evidence supports publication.
+Fix in-scope failures and rerun the failing checks. Report the commands, observed results, screenshot paths where relevant, and any checks still missing. Keep a release in draft until the release evidence supports publication. Once the applicable gate is green, follow [automatic merge and publication](../../docs/product-quality.md#automatic-merge-and-publication) on the exact merged candidate, without requesting another owner approval.

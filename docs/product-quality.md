@@ -112,18 +112,45 @@ For each finding, record the build and configuration, steps, expected and observ
 
 ## Release gate
 
-Verify and record the build proposed for release. The automated [Check and package workflow](../.github/workflows/check.yml) runs the portable context regressions, builds the installable ZIP, checks its required files and databases, and validates harness syntax. The CI gate runs the published v0.7.3 updater's archive validator against the candidate ZIP, including the exact archive uploaded by the tag job. Keep this check for direct upgrades from v0.7.3. Its tag job verifies the release version, generates and checks the ZIP checksum, and creates a draft. Smoke-test the installable ZIP in a clean profile when packaging or initialization changed. Keep publication subject to explicit authorization. A `LEXIREAD QUALITY SKIP` result (exit 3) is a coverage gap, never a pass.
+Verify and record the build proposed for release. The automated [Check and package workflow](../.github/workflows/check.yml) runs the portable context regressions, release-channel unit tests, builds the installable ZIP, checks its required files and databases, and validates harness syntax. The CI gate runs the published v0.7.3 updater's archive validator against the candidate ZIP, including the exact archive uploaded by the tag job. Keep this check for direct upgrades from v0.7.3. Its tag job verifies the release version, generates and checks the ZIP checksum, and creates a draft. Smoke-test the installable ZIP in a clean profile when packaging or initialization changed. A `LEXIREAD QUALITY SKIP` result (exit 3) is a coverage gap, never a pass.
 
-Before publication, require passing applicable deterministic and package checks, observed native results for changed critical journeys, and completed screenshot review for changed layouts. Check the README against the intended candidate using the [README and release documentation contract](../skills/lexiread-quality/SKILL.md#readme-and-release-documentation). Resolve blocking behavior and legibility findings and retest them on the candidate. Record deferred findings, any untested configurations, and any physical-device limits. Missing required evidence keeps the candidate in draft. Use independent review when the scope warrants it and record who evaluated the build.
+### Automatic merge and publication
 
-Keep one evidence record per candidate with the draft release or in the working handoff until there is a draft. Update the record and rerun affected checks if the candidate changes.
+The repository owner authorizes agents to merge eligible PRs and publish releases automatically once every applicable gate has passed. No additional owner approval is required for an individual merge or publication. This authorization does not waive a failed, missing or outdated gate.
+
+Use this authority only for same-repository PRs whose changes and checks are authorized for the current task. External PRs and forks remain subject to explicit review. Keep `master` protected with an up-to-date `verify` status check. Enable repository auto-merge for this controlled path, with no required human review or administrator bypass.
+
+#### Candidate identity
+
+- Use the current target branch and the PR head that contains it. The PR must not gain commits after its evidence was collected.
+- Bind every local native, UI and screenshot result to a source SHA and a package SHA-256. A merge request without a matching head and current checks is incomplete evidence.
+- Bind the release tag to the exact merged commit. The tag must resolve to that commit in the final `master`, not to a pre-merge checkout or another branch.
+- Publish only after the tag workflow's `headSha` matches that commit and its `verify` and `release` jobs succeed.
+
+#### Required evidence before merge
+
+Run the applicable unit, UI-model, native, packaging, initialization and display checks for the change. Include independent review for changed critical journeys or release-critical paths. Check the README against the intended candidate using the [README and release documentation contract](../skills/lexiread-quality/SKILL.md#readme-and-release-documentation). Resolve blocking behavior and legibility findings on the same candidate.
+
+The portable GitHub job is only one input to this gate. A missing asset, skipped required check, unavailable independent evaluator, unknown result or newly changed candidate blocks progress. Untested configurations outside the affected scope remain coverage gaps, not evidence that they work.
+
+Record deferred findings without hiding their impact. Keep one evidence record per candidate with the draft release or in the private working handoff until there is a draft. Update the record and rerun affected checks if the candidate changes.
 
 | Evidence | Record |
 | --- | --- |
-| Candidate | Commit, tag or version, ZIP checksum |
-| Deterministic and package checks | Commands, outcomes, log paths, and any skipped checks |
+| Candidate | Target branch, PR head, merged commit, tag, ZIP checksum |
+| Deterministic and package checks | Exact SHAs, commands, outcomes, log paths, and any skipped checks |
 | README | Candidate version, release channel, KOReader target, tag-specific install links when applicable, and verification of public feature claims |
-| Native and screenshot review | KOReader version, configuration, dimensions, entry points, outcomes, capture paths, and reviewer |
+| Native and screenshot review | Exact candidate/package SHAs, KOReader version, configuration, entry points, outcomes, capture paths, and reviewer |
 | Findings | Severity, disposition, and passing retest evidence or accepted deferral |
 | Coverage gaps | Untested profiles, states, input methods, or physical devices |
-| Decision | Draft status, outstanding blockers, and explicit publication authorization when granted |
+| Outcome | Merge SHA, tag run, published release URL, or the exact blocked gate and project state left intact |
+
+#### Merge and publish
+
+1. Confirm the PR head, target branch and applicable evidence still match. Request normal protected merge with `gh pr merge --auto --match-head-commit <sha>`. Do not use `--admin`, direct pushes or auto-merge for an untrusted or unverified PR.
+2. Wait until the PR is actually merged. Obtain the merged commit from `origin/master`; do not infer it from the local PR branch.
+3. Create a new tag from that exact merged commit. A `vX.Y.Z` tag is stable; a `vX.Y.Z-<suffix>` tag is a prerelease. Both must match the base version in `_meta.lua`. Do not move an existing tag.
+4. Let the tag job create a **draft only** through [the release-channel helper](../tools/release_channel.py). `v*` tags never publish themselves after this portable subset passes.
+5. Confirm the tag job succeeded at the exact merged SHA. Check the ZIP checksum and the draft's tag, target and channel. For applicable native or UI-critical checks, use the final candidate's package artifacts rather than a stale working-tree claim.
+6. If every applicable gate is green, publish that existing draft with `gh release edit <tag> --draft=false`. Preserve the tag-derived channel: stable releases become latest; suffixed releases stay prerelease and are not marked latest. The in-app updater continues to ignore drafts and prereleases.
+7. Record the observed result and evidence in the format above. A failed or indeterminate step leaves the PR, merged commit, tag or draft intact and reports its exact state. Retry side-effecting commands only after checking their actual remote result; never overwrite a release or force-push a tag.
