@@ -77,6 +77,16 @@ D.run(function()
     local required = now()
     Observer = require("lexiread/lesk_observer")
     Lookup = require("lexiread/lookup")
+    local method = os.getenv("LEXIREAD_WSD_METHOD")
+    local score_function
+    if method and method ~= "" then
+        local adapter = dofile(assert(os.getenv("LEXIREAD_WSD_ADAPTER"), "Set LEXIREAD_WSD_ADAPTER"))
+        local thresholds = {
+            min_score = assert(tonumber(os.getenv("LEXIREAD_WSD_MIN_SCORE")), "Set WSD minimum score"),
+            min_margin = assert(tonumber(os.getenv("LEXIREAD_WSD_MIN_MARGIN")), "Set WSD minimum margin"),
+        }
+        score_function = adapter.create(method, thresholds)
+    end
     local module_load_ms = now() - required
     collectgarbage("collect")
     local after_modules = collectgarbage("count")
@@ -93,6 +103,8 @@ D.run(function()
             page_trials = tonumber(os.getenv("LEXIREAD_LESK_PAGE_TRIALS")) or 8,
             scorer_warm = tonumber(os.getenv("LEXIREAD_LESK_SCORER_WARM")) or 250,
             result_cache = false, min_overlap = 2, min_margin = 1,
+            wsd_method = method, wsd_min_score = tonumber(os.getenv("LEXIREAD_WSD_MIN_SCORE")),
+            wsd_min_margin = tonumber(os.getenv("LEXIREAD_WSD_MIN_MARGIN")),
         },
         resources = {
             open_ms = open_ms, lesk_module_load_ms = module_load_ms,
@@ -113,7 +125,7 @@ D.run(function()
         D.gotoTarget({ start = first.native.locator, ["end"] = first.native.end_locator })
         assert(D.ui.document:getCurrentPage(true) == group.page,
             "Native page changed after navigating locked occurrence")
-        local observer = Observer.new({ cache_results = false })
+        local observer = Observer.new({ cache_results = false, score_function = score_function })
         local scope = {
             document = D.book, page = group.page,
             layout = string.format("28/175/430x620/%s/%s", layout.font_size, layout.line_spacing),
