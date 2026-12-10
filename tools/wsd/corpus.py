@@ -21,7 +21,7 @@ def priority(value):
     return hashlib.sha256((SEED + "\0" + value).encode("utf-8")).hexdigest()
 
 
-def build_inventory(repo, books_dir, wordnet, selection_path):
+def build_inventory(repo, books_dir, wordnet, selection_path, books=BOOKS):
     source_sha = build_senses.sha256(wordnet)
     if source_sha != build_senses.EXPECTED_WORDNET_SHA256:
         raise ValueError(f"WordNet SHA-256 mismatch: {source_sha}")
@@ -38,7 +38,7 @@ def build_inventory(repo, books_dir, wordnet, selection_path):
     cache = {}
     with sqlite3.connect(labels_path.resolve().as_uri() + "?mode=ro", uri=True) as labels, \
          sqlite3.connect(hints_path.resolve().as_uri() + "?mode=ro", uri=True) as hints:
-        for filename, metadata in sorted(BOOKS.items()):
+        for filename, metadata in sorted(books.items()):
             path = books_dir / filename
             digest = sample.file_sha256(path)
             if digest != metadata["sha256"]:
@@ -97,7 +97,7 @@ def choose_groups(pool, pilot_ids, count):
     return set(ranked[:count])
 
 
-def spread(pool, target, split, blocked_ids, blocked_lemmas, seen_sentences, initial=()):
+def spread(pool, target, split, blocked_ids, blocked_lemmas, seen_sentences, initial=(), book_percent=30):
     grouped = collections.defaultdict(lambda: collections.defaultdict(list))
     for row in pool:
         if row["candidate_id"] not in blocked_ids and row["lemma"] not in blocked_lemmas:
@@ -105,7 +105,7 @@ def spread(pool, target, split, blocked_ids, blocked_lemmas, seen_sentences, ini
     available_books = {book for by_book in grouped.values() for book in by_book}
     if not available_books:
         raise ValueError(f"{split} requires {target} candidates; no books available")
-    book_limit = max((target * 3 + 9) // 10, (target + len(available_books) - 1) // len(available_books))
+    book_limit = max((min(target, 300) * book_percent + 99) // 100, (target + len(available_books) - 1) // len(available_books))
     book_counts = collections.Counter()
     queues, books = {}, {}
     for lemma, by_book in grouped.items():
@@ -168,14 +168,22 @@ def select_candidates(pool, pilot_ids, development_candidates=95, holdout_candid
     return development + holdout, groups
 
 
+def split_metadata(candidates, candidate_sha):
+    return {"schema": "lexiread-wsd-split-metadata-v1", "candidate_sha256": candidate_sha,
+            "seed": candidates["seed"], "pilot_sha256": candidates["pilot_sha256"],
+            "inventory_sha256": candidates["inventory_sha256"],
+            "heldout_only_lemmas": candidates["heldout_only_lemmas"]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["inventory", "candidates"])
+    parser.add_argument("command", choices=["inventory", "candidates", "metadata"])
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--books-dir", type=Path, default=ROOT / ".lexiread-local/books")
     parser.add_argument("--wordnet", type=Path, default=ROOT / ".lexiread-local/lesk/source/english-wordnet-2025.xml.gz")
     parser.add_argument("--selection", type=Path, default=ROOT / "tools/lesk/sense_selection.json")
     parser.add_argument("--pilot", type=Path, default=ROOT / ".lexiread-local/lesk/corpus-locked-v2.json")
+    parser.add_argument("--holdout-candidates", type=int, default=360)
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if args.command == "inventory":
@@ -183,6 +191,15 @@ def main():
         sample.write_json(args.out_dir / "inventory.json", value)
         print(f"WSD INVENTORY books={len(value['sources']['books'])} surfaces={len(value['lemmas'])} "
               f"lemmas={len({row['canonical'] for row in value['lemmas']})}")
+        return
+    if args.command == "metadata":
+        candidate_path = args.out_dir / "candidates.json"
+        destination = args.out_dir / "split-metadata.json"
+        if destination.exists():
+            raise FileExistsError(f"Refusing to overwrite split metadata: {destination}")
+        value = json.loads(candidate_path.read_text(encoding="utf-8"))
+        sample.write_json(destination, split_metadata(value, sample.file_sha256(candidate_path)))
+        print(f"WSD SPLIT METADATA heldout_only={','.join(value['heldout_only_lemmas'])}")
         return
     path = args.out_dir / "inventory.json"
     inventory_data = json.loads(path.read_text(encoding="utf-8"))
@@ -202,13 +219,14 @@ def main():
             raise ValueError(f"EPUB ordinal parity failed for {book}: " + ", ".join(mismatches))
         pool.extend(rows)
     pilot = json.loads(args.pilot.read_text(encoding="utf-8"))
-    rows, groups = select_candidates(pool, {row["candidate_id"] for row in pilot["cases"]})
+    rows, groups = select_candidates(pool, {row["candidate_id"] for row in pilot["cases"]},
+                                     holdout_candidates=args.holdout_candidates)
     result = {"schema": "lexiread-wsd-candidates-v1", "seed": SEED,
               "pilot_sha256": sample.file_sha256(args.pilot), "inventory_sha256": sample.file_sha256(args.out_dir / "inventory.json"),
               "heldout_only_lemmas": sorted(groups), "native_targets": {"development": 70, "holdout": 240},
-              "candidates": {"development": 95, "holdout": 300}, "cases": rows}
+              "candidates": {"development": 95, "holdout": args.holdout_candidates}, "cases": rows}
     sample.write_json(args.out_dir / "candidates.json", result)
-    print(f"WSD CANDIDATES development=95 holdout=300 heldout_only={','.join(sorted(groups))}")
+    print(f"WSD CANDIDATES development=95 holdout={args.holdout_candidates} heldout_only={','.join(sorted(groups))}")
 
 
 if __name__ == "__main__":

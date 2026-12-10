@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.wsd.corpus import collect_book, select_candidates
+from tools.wsd.corpus import collect_book, select_candidates, split_metadata, spread
 
 
 def pool_fixture():
@@ -19,6 +19,18 @@ def pool_fixture():
                              "chapter_spine": number, "chapter_path": f"chapter-{number}",
                              "offline_excerpt": f"Unique context for {book} {lemma} occurrence {number}."})
     return rows
+
+def reserve_pool_fixture():
+    rows = []
+    for lemma_index in range(10):
+        for book_index in range(1 if lemma_index < 5 else 7):
+            for number in range(40):
+                identifier = f"book{book_index}:word{lemma_index}:{number}"
+                rows.append({"candidate_id": identifier, "book": f"book{book_index}",
+                             "lemma": f"word{lemma_index}", "offline_excerpt": identifier})
+    return rows
+
+
 
 
 class CorpusTests(unittest.TestCase):
@@ -52,6 +64,19 @@ class CorpusTests(unittest.TestCase):
         holdout = collections.Counter(row["book"] for row in rows if row["planned_split"] == "holdout")
         self.assertEqual(development, {"origin": 6, "other": 6})
         self.assertEqual(holdout, {"origin": 9, "other": 9})
+
+    def test_extending_preranked_reserve_preserves_existing_candidates(self):
+        pool = reserve_pool_fixture()
+        first = spread(pool, 300, "holdout", set(), set(), set())
+        extended = spread(pool, 360, "holdout", set(), set(), set())
+        self.assertEqual(first, extended[:300])
+
+    def test_split_metadata_excludes_occurrence_text(self):
+        metadata = split_metadata({"seed": "s", "pilot_sha256": "p", "inventory_sha256": "i",
+                                   "heldout_only_lemmas": ["bank"], "cases": [{"offline_excerpt": "secret"}]}, "c")
+        self.assertEqual(metadata["heldout_only_lemmas"], ["bank"])
+        self.assertNotIn("secret", str(metadata))
+        self.assertNotIn("cases", metadata)
 
     def test_diagnostic_is_development_only(self):
         rows, _ = select_candidates(pool_fixture(), set(), 12, 18, 2)

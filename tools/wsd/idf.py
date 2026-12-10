@@ -46,10 +46,10 @@ def definitions(path):
                 node.clear()
 
 
-def normalize_terms(terms, luajit):
+def normalize_terms(terms, luajit, mode="content"):
     ordered = sorted(terms)
     result = subprocess.run(
-        [str(luajit), str(ROOT / "tools/wsd/normalize.lua"), str(ROOT)],
+        [str(luajit), str(ROOT / "tools/wsd/normalize.lua"), str(ROOT), mode],
         input="".join(term + "\n" for term in ordered),
         text=True, encoding="utf-8", capture_output=True, check=True,
     )

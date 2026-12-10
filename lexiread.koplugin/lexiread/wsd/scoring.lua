@@ -14,25 +14,29 @@ end
 
 function Scoring.signature(sense)
     if not sense._wsd_signature then
-        local terms, length = {}, 0
+        local terms, ordered, length = {}, {}, 0
         for _, raw in ipairs(sense.signature or {}) do
             local term = Tokens.normal(raw)
             if Tokens.is_content(term) and not terms[term] then
                 terms[term] = true
+                ordered[#ordered + 1] = term
                 length = length + 1
             end
         end
-        sense._wsd_signature = { terms = terms, length = length }
+        table.sort(ordered)
+        sense._wsd_signature = { terms = terms, ordered = ordered, length = length }
     end
     return sense._wsd_signature
 end
 
-function Scoring.rank(content, entry, score_sense)
+function Scoring.rank(content, entry, score_sense, needs_signature)
     local rejected = Scoring.reject(content, entry)
     if rejected then return rejected end
     local scores, ranking = {}, {}
     for _, sense in ipairs(entry.senses) do
-        local score = score_sense(Scoring.signature(sense), sense)
+        local signature
+        if needs_signature ~= false then signature = Scoring.signature(sense) end
+        local score = score_sense(signature, sense)
         scores[sense.id] = score
         ranking[#ranking + 1] = { sense_id = sense.id, gloss = sense.gloss, score = score }
     end

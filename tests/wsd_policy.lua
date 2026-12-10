@@ -8,6 +8,9 @@ local tie = Policy.select({
     { sense_id = "river", score = 3 }, { sense_id = "finance", score = 3 },
 }, { min_score = 0, min_margin = 0 })
 assert(tie.status == "tie" and tie.fallback_reason == "tie", "exact tie falls back even at zero margin")
+local near = Policy.select({ { sense_id = "a", score = 1 + 1e-14 }, { sense_id = "b", score = 1 } },
+    { min_score = 0, min_margin = 0 })
+assert(near.status == "tie", "rounding noise must not select a sense")
 local zero = Policy.select({ { sense_id = "river", score = 0 } }, { min_score = 0, min_margin = 0 })
 assert(zero.status == "weak_signal", "zero overlap never replaces baseline")
 local weak = Policy.select({ { sense_id = "river", score = 1 } }, { min_score = 2, min_margin = 0 })

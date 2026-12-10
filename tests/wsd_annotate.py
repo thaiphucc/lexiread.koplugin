@@ -5,12 +5,12 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.wsd.annotate import lock_candidates, make_review_rows, require_review_gate, validate_reviews, write_blind_blocks
+from tools.wsd.annotate import lock_candidates, make_review_rows, require_heldout_support, require_review_gate, validate_reviews, write_blind_blocks
 
 
 def candidate(identifier="book:bank:2", split="dev"):
     return {"candidate_id": identifier, "book": "book", "lemma": "bank", "surface": "bank",
-            "occurrence": 2, "priority": "0", "planned_split": split}
+            "occurrence": 2, "priority": "0", "planned_split": split, "offline_excerpt": "bank then bank"}
 
 
 def native(identifier="book:bank:2", target_byte=11):
@@ -45,10 +45,28 @@ class AnnotationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pilot occurrence"):
             lock_candidates([row], [native()], {"development": 0, "holdout": 1}, {row["candidate_id"]}, 0)
 
+    def test_missing_anchor_is_excluded_not_counted(self):
+        with self.assertRaisesRegex(ValueError, "found 0"):
+            lock_candidates([candidate()], [native(target_byte=None)], {"development": 1, "holdout": 0}, set(), 0)
+
+    def test_native_sentence_must_match_sampled_excerpt(self):
+        row = dict(candidate(), offline_excerpt="a different surrounding context with bank")
+        with self.assertRaisesRegex(ValueError, "found 0"):
+            lock_candidates([row], [native()], {"development": 1, "holdout": 0}, set(), 0)
+
+    def test_pilot_sentence_is_excluded_even_for_different_occurrence(self):
+        row = candidate(split="holdout")
+        with self.assertRaisesRegex(ValueError, "found 0"):
+            lock_candidates([row], [native()], {"development": 0, "holdout": 1}, set(), 0,
+                            pilot_sentences={("book", "bank then bank")})
+
     def test_blind_rows_have_no_model_predictions(self):
         corpus = lock_candidates([candidate()], [native()], {"development": 1, "holdout": 0}, set(), 0)
         selection = {"entries": {"bank": [{"id": "finance", "gloss": "financial institution"}]}}
         row = make_review_rows(corpus, selection)[0]
+        self.assertEqual(row["surface"], "bank")
+        self.assertEqual(row["target_byte"], "11")
+        self.assertEqual(row["target_sentence"], "bank then ⟦bank⟧")
         self.assertNotIn("prediction", row)
         self.assertEqual(row["review_status"], "pending")
         self.assertEqual(row["S1_id"], "finance")
@@ -64,6 +82,17 @@ class AnnotationTests(unittest.TestCase):
 
     def test_final_review_gate_accepts_200_clear_labels(self):
         self.assertEqual(require_review_gate([{"review_status": "clear"}] * 200, "holdout"), 200)
+
+    def test_heldout_groups_need_two_clear_unseen_lemmas(self):
+        corpus = [{"candidate_id": "d", "split": "development", "lemma": "old"},
+                  {"candidate_id": "a", "split": "holdout", "lemma": "new-a"},
+                  {"candidate_id": "b", "split": "holdout", "lemma": "new-b"}]
+        labels = [{"candidate_id": "a", "review_status": "clear"},
+                  {"candidate_id": "b", "review_status": "unclear"}]
+        with self.assertRaisesRegex(ValueError, "two held-out-only"):
+            require_heldout_support(corpus, labels)
+        labels[1]["review_status"] = "clear"
+        require_heldout_support(corpus, labels)
 
 
     def test_review_cannot_replace_candidate_sense_ids(self):

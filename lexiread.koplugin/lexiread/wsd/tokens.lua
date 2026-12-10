@@ -30,12 +30,35 @@ function Tokens.is_content(normalized)
     return normalized ~= "" and not STOPWORDS[normalized]
 end
 
+local function wsd_tokens(prepared)
+    local text = prepared.window_text
+    if not text:find("’", 1, true) then return prepared.tokens, prepared.target_index end
+    local result, target, cursor = {}, nil, 1
+    local anchor = prepared.tokens[prepared.target_index].first
+    while true do
+        local first, last = text:find("[A-Za-z]+", cursor)
+        if not first then break end
+        local quote = text:sub(last + 1, last + 3) == "’" and 3
+            or (text:sub(last + 1, last + 1) == "'" and 1 or 0)
+        if quote > 0 then
+            local next_first, next_last = text:find("[A-Za-z]+", last + quote + 1)
+            if next_first == last + quote + 1 then last = next_last end
+        end
+        result[#result + 1] = { text = text:sub(first, last), first = first, last = last }
+        if first <= anchor and anchor <= last then target = #result end
+        cursor = last + 1
+    end
+    assert(target, "Prepared target must remain in the WSD token stream")
+    return result, target
+end
+
 -- Raw positions are retained even for target forms and stopwords: removing them
 -- would make non-adjacent words appear to form a collocation.
 function Tokens.content(prepared, surface, config, unique_only)
     if prepared.status ~= "ready" then return prepared end
     config = config or {}
     local all, target = prepared.tokens, prepared.target_index
+    if not unique_only then all, target = wsd_tokens(prepared) end
     local radius = config.window_tokens or 10
     local first, last = math.max(1, target - radius), math.min(#all, target + radius)
     local key = Tokens.normal(config.surface or surface or "")

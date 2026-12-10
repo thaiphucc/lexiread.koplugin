@@ -10,5 +10,7 @@ assert(math.abs(result.scores.one - 1 / math.sqrt(2)) < 1e-10, result.scores.one
 local orthogonal = Cosine.score({ status = "ready", counts = { mountain = 1 }, context_tokens = 1 }, entry, weights)
 assert(orthogonal.scores.both == 0 and orthogonal.scores.one == 0, "zero projected norm yields zero scores")
 local scaled = Cosine.score({ status = "ready", counts = { river = 3, shore = 3 }, context_tokens = 2 }, entry, weights)
+local unrelated = Cosine.score({ status = "ready", counts = { river = 1, mountain = 1 }, context_tokens = 2 }, entry, weights)
+assert(math.abs(unrelated.scores.one - 1 / math.sqrt(2)) < 1e-10, "unrelated context must contribute to query norm")
 assert(math.abs(scaled.scores.both - 1) < 1e-10, "uniform query scaling must not change cosine")
 print("WSD cosine tests passed")

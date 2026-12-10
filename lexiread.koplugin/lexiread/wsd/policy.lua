@@ -10,7 +10,7 @@ function Policy.select(ranking, config)
     if best.score <= 0 or best.score < config.min_score then
         return { status = "weak_signal", fallback_reason = "weak_signal", confidence = margin }
     end
-    if margin <= 0 or margin < config.min_margin then
+    if margin <= 1e-12 * math.max(1, math.abs(best.score)) or margin < config.min_margin then
         return { status = "tie", fallback_reason = "tie", confidence = margin }
     end
     return { status = "selected", sense_id = best.sense_id, gloss = best.gloss, confidence = margin }

@@ -1,4 +1,17 @@
 local Tokens = require("lexiread/wsd/tokens")
+local Lesk = require("lexiread/lesk")
+
+local function curlyApostrophePreservesContextAndTargetByte()
+    local text = "café river’s bank beside river’s bank"
+    local first = assert(text:find("bank", 1, true))
+    local second = assert(text:find("bank", first + 1, true))
+    for _, position in ipairs({ first, second }) do
+        local value = Tokens.content(Lesk.prepare(text, position), "bank", {})
+        assert(value.unique.river, "curly apostrophe preserves the river cue")
+        assert(value.tokens[value.target_index].first == position, "target byte stays anchored after UTF-8")
+    end
+end
+curlyApostrophePreservesContextAndTargetByte()
 
 local function context() return Tokens.content({
     status = "ready",

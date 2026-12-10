@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.wsd.score import check_review_gates, development_rows, require_development_path
+from tools.wsd.score import check_review_gates, check_selection_gates, development_rows, require_development_path, scoring_rows
 
 
 def reviewed_case(identifier="book:bank:1"):
@@ -22,6 +22,13 @@ class DevelopmentScoreTests(unittest.TestCase):
         self.assertNotIn("gold_sense_id", str(rows))
         self.assertEqual(rows[0]["baseline_gloss"], "financial institution")
 
+    def test_holdout_scoring_payload_omits_gold(self):
+        row = reviewed_case()
+        row["split"] = "holdout"
+        rows = scoring_rows({"split": "holdout", "cases": [row]}, "holdout")
+        self.assertNotIn("label", rows[0])
+        self.assertNotIn("gold_sense_id", str(rows))
+
     def test_final_holdout_path_is_refused_before_reading_it(self):
         with self.assertRaisesRegex(ValueError, "development manifest"):
             require_development_path(Path("final-locked.json"), Path("development-locked.json"))
@@ -36,6 +43,10 @@ class DevelopmentScoreTests(unittest.TestCase):
         final = {"split": "holdout", "clear": 200, "corpus_sha256": "different", "locked_sha256": "final"}
         with self.assertRaisesRegex(ValueError, "same corpus"):
             check_review_gates(development, final, "corpus", "dev")
+
+    def test_final_and_development_must_review_same_sense_inventory(self):
+        with self.assertRaisesRegex(ValueError, "different sense selection"):
+            check_selection_gates([{"selection_sha256": "one"}, {"selection_sha256": "other"}], "one")
 
     def test_pending_label_is_not_silently_scored(self):
         row = reviewed_case()
