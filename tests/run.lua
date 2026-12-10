@@ -1,7 +1,7 @@
 local root = assert(arg[1], "pass the LexiRead repository path")
 package.path = root .. "/lexiread.koplugin/?.lua;" .. package.path
 
-local suites = { "tracker", "overlay", "store", "fsrs", "schedule", "definitions", "hints", "hint_database", "auto_hints_data", "compat", "jump", "updater_version", "updater_release", "updater_net", "updater_package", "updater_install", "updater_ui", "navigation", "library", "review", "bookstats", "listheader", "listchrome", "richtext", "auto_hints", "word_labels", "help", "main_behavior", "lesk", "lesk_observer", "lesk_baseline", "lesk_native", "lesk_stress", "wsd_tokens", "wsd_observer" }
+local suites = { "tracker", "overlay", "store", "fsrs", "schedule", "definitions", "hints", "hint_database", "auto_hints_data", "compat", "jump", "updater_version", "updater_release", "updater_net", "updater_package", "updater_install", "updater_ui", "navigation", "library", "review", "bookstats", "listheader", "listchrome", "richtext", "auto_hints", "word_labels", "help", "main_behavior", "lesk", "lesk_observer", "lesk_baseline", "lesk_native", "lesk_stress", "wsd_tokens", "wsd_observer", "wsd_inventory" }
 if arg[2] then suites = { arg[2] } end
 for _, suite in ipairs(suites) do
     LEXIREAD_TEST_DB = os.tmpname()

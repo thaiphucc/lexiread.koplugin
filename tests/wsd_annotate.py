@@ -1,0 +1,90 @@
+import copy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.wsd.annotate import lock_candidates, make_review_rows, validate_reviews, write_blind_blocks
+
+
+def candidate(identifier="book:bank:2", split="dev"):
+    return {"candidate_id": identifier, "book": "book", "lemma": "bank", "surface": "bank",
+            "occurrence": 2, "priority": "0", "planned_split": split}
+
+
+def native(identifier="book:bank:2", target_byte=11):
+    return {"candidate_id": identifier, "book": "book", "native": {"rendered": True,
+            "sentence": "bank then bank", "target_byte": target_byte, "chapter": "Chapter 1",
+            "baseline_gloss": "a financial institution", "locator": "node.10"}}
+
+
+def label(row, choice="S1", baseline="yes", status="clear"):
+    return dict(row, gold_choice=choice, baseline_correct=baseline,
+                review_status=status, reason="Context identifies the financial institution.")
+
+def review_batch(count):
+    corpus = lock_candidates([candidate()], [native()], {"development": 1, "holdout": 0}, set(), 0)
+    selection = {"entries": {"bank": [{"id": "finance", "gloss": "financial institution"}]}}
+    row = make_review_rows(corpus, selection)[0]
+    return [dict(row, candidate_id=f"book:bank:{index}") for index in range(count)]
+
+
+
+class AnnotationTests(unittest.TestCase):
+    def test_native_target_byte_keeps_second_occurrence(self):
+        corpus = lock_candidates([candidate()], [native()], {"development": 1, "holdout": 0}, set(), 0)
+        self.assertEqual(corpus["cases"][0]["native"]["target_byte"], 11)
+
+    def test_mismatched_native_target_byte_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "target byte"):
+            lock_candidates([candidate()], [native(target_byte=6)], {"development": 1, "holdout": 0}, set(), 0)
+
+    def test_observed_pilot_cannot_enter_holdout_pool(self):
+        row = candidate(split="holdout")
+        with self.assertRaisesRegex(ValueError, "pilot occurrence"):
+            lock_candidates([row], [native()], {"development": 0, "holdout": 1}, {row["candidate_id"]}, 0)
+
+    def test_blind_rows_have_no_model_predictions(self):
+        corpus = lock_candidates([candidate()], [native()], {"development": 1, "holdout": 0}, set(), 0)
+        selection = {"entries": {"bank": [{"id": "finance", "gloss": "financial institution"}]}}
+        row = make_review_rows(corpus, selection)[0]
+        self.assertNotIn("prediction", row)
+        self.assertEqual(row["review_status"], "pending")
+        self.assertEqual(row["S1_id"], "finance")
+
+    def test_review_blocks_contain_at_most_50_cases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            blocks = write_blind_blocks(review_batch(51), "development", Path(directory))
+        self.assertEqual([block["rows"] for block in blocks], [50, 1])
+
+
+    def test_review_cannot_replace_candidate_sense_ids(self):
+        corpus = lock_candidates([candidate()], [native()], {"development": 1, "holdout": 0}, set(), 0)
+        selection = {"entries": {"bank": [{"id": "finance", "gloss": "financial institution"}]}}
+        original = make_review_rows(corpus, selection)[0]
+        altered = label(original)
+        altered["S1_id"] = "invented"
+        with self.assertRaisesRegex(ValueError, "immutable"):
+            validate_reviews([original], [altered], [label(original)], None)
+
+    def test_disagreement_requires_independent_adjudication(self):
+        corpus = lock_candidates([candidate()], [native()], {"development": 1, "holdout": 0}, set(), 0)
+        selection = {"entries": {"bank": [{"id": "finance", "gloss": "financial institution"},
+                                           {"id": "river", "gloss": "edge of a river"}]}}
+        original = make_review_rows(corpus, selection)[0]
+        with self.assertRaisesRegex(ValueError, "adjudication"):
+            validate_reviews([original], [label(original)], [label(original, "S2", "no")], None)
+
+    def test_agreed_missing_sense_is_reported_not_scored(self):
+        corpus = lock_candidates([candidate()], [native()], {"development": 1, "holdout": 0}, set(), 0)
+        selection = {"entries": {"bank": [{"id": "finance", "gloss": "financial institution"}]}}
+        original = make_review_rows(corpus, selection)[0]
+        missing = label(original, "", "", "missing_sense")
+        result = validate_reviews([original], [missing], [copy.deepcopy(missing)], None)
+        self.assertEqual(result[0]["review_status"], "missing_sense")
+        self.assertIsNone(result[0]["gold_sense_id"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,6 +3,7 @@ if os.getenv("LEXIREAD_REAL_BOOK_MODE") ~= "lesk-baseline" then return end
 local patch_dir = (debug.getinfo(1, "S").source or ""):gsub("^@", ""):match("^(.*)[/\\][^/\\]+$")
 local D = assert(dofile(patch_dir .. "/real_book_driver.lua"))
 local Lookup
+local targets_by_surface = {}
 local logger = require("logger")
 
 local function readJson(path)
@@ -61,7 +62,11 @@ local function missReason(key, attempts)
 end
 
 local function observe(row)
-    local found = D.findTargets(row.surface)
+    local found = targets_by_surface[row.surface]
+    if not found then
+        found = D.findTargets(row.surface)
+        targets_by_surface[row.surface] = found
+    end
     local target = found[row.occurrence]
     if not target then
         return { rendered = false, miss_reason = string.format(
@@ -86,7 +91,7 @@ local function observe(row)
             return {
                 rendered = true, page = D.ui.document:getCurrentPage(true),
                 locator = target.hit.start, end_locator = target.hit["end"],
-                chapter = context.chapter, sentence = context.excerpt,
+                chapter = context.chapter, sentence = context.excerpt, target_byte = context.target_byte,
                 baseline_gloss = item.hint_text, hint_position = position,
                 font_size = layout.font_size, line_spacing = layout.line_spacing,
                 lookup_count_unchanged = before, occurrence_attempts = attempts,
