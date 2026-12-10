@@ -1,30 +1,7 @@
-local Data = require("lexiread/lesk_data")
 local Words = require("lexiread/words")
+local Tokens = require("lexiread/wsd/tokens")
 
 local Lesk = {}
-local STOPWORDS = {}
-for _, word in ipairs(Data.stopwords) do STOPWORDS[word] = true end
-
-local function normal(token)
-    local key = Words.key(token:gsub("’", "'"))
-    if key == "" or STOPWORDS[key] then return "" end
-    key = key:gsub("'s$", "")
-    if #key > 4 and key:sub(-3) == "ies" then return key:sub(1, -4) .. "y" end
-    if #key > 4 and key:sub(-3) == "ied" then return key:sub(1, -4) .. "y" end
-    if #key > 5 and key:sub(-3) == "ing" then
-        key = key:sub(1, -4)
-    elseif #key > 4 and key:sub(-2) == "ed" then
-        key = key:sub(1, -3)
-    elseif #key > 4 and (key:sub(-4) == "ches" or key:sub(-4) == "shes"
-        or key:sub(-4) == "sses" or key:sub(-3) == "xes" or key:sub(-3) == "zes") then
-        key = key:sub(1, -3)
-    elseif #key > 3 and key:sub(-1) == "s" and key:sub(-2) ~= "ss" then
-        key = key:sub(1, -2)
-    end
-    local last, previous = key:sub(-1), key:sub(-2, -2)
-    if last == previous and last:match("[bdgmnprt]") then key = key:sub(1, -2) end
-    return key
-end
 
 local function tokens(text)
     local result = {}
@@ -106,28 +83,16 @@ function Lesk.select_prepared(entry, prepared, config)
         return fallback("no_senses", {}, 0, prepared.window_text, prepared.truncated)
     end
     config = config or {}
-    local all, target_index, window, truncated = prepared.tokens, prepared.target_index,
-        prepared.window_text, prepared.truncated
-    local context = {}
-    local context_count = 0
-    local target_key = normal(config.surface or entry.key or "")
-    local radius = config.window_tokens or 10
-    local from, to = math.max(1, target_index - radius), math.min(#all, target_index + radius)
-    for index = from, to do
-        local normalized = normal(all[index].text)
-        if index ~= target_index and normalized ~= target_key and normalized ~= ""
-            and not STOPWORDS[normalized] and not context[normalized] then
-            context[normalized] = true
-            context_count = context_count + 1
-        end
-    end
+    local window, truncated = prepared.window_text, prepared.truncated
+    local content = Tokens.content(prepared, entry.key, config, true)
+    local context, context_count = content.unique, content.context_tokens
     local scores = {}
     local best, second
     for _, candidate in ipairs(entry.senses) do
         local score = 0
         local seen = {}
         for _, token in ipairs(candidate.signature or {}) do
-            local normalized = normal(token)
+            local normalized = Tokens.normal(token)
             if not seen[normalized] and context[normalized] then
                 seen[normalized] = true
                 score = score + 1
