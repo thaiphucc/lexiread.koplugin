@@ -26,6 +26,10 @@ function Tokens.normal(token)
     return key
 end
 
+function Tokens.is_content(normalized)
+    return normalized ~= "" and not STOPWORDS[normalized]
+end
+
 -- Raw positions are retained even for target forms and stopwords: removing them
 -- would make non-adjacent words appear to form a collocation.
 function Tokens.content(prepared, surface, config, unique_only)
@@ -51,7 +55,7 @@ function Tokens.content(prepared, surface, config, unique_only)
                 normalized = normalized, original_index = index, excluded = excluded,
             }
         end
-        if not excluded and normalized ~= "" and not STOPWORDS[normalized] then
+        if not excluded and Tokens.is_content(normalized) then
             if not result.unique[normalized] then
                 result.unique[normalized] = true
                 result.context_tokens = result.context_tokens + 1
