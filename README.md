@@ -7,9 +7,8 @@ each word, and schedules offline reviews. Your reading context connects the
 page, the word and the next review, without moving your vocabulary to a cloud
 service.
 
-**v0.7.2 Beta for KOReader 2026.07.1.**
-[Download the beta](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.2)
-· [Get the latest stable release, v0.7.1](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.1).
+**v0.7.3 stable for KOReader 2026.07.1.**
+[Download LexiRead v0.7.3](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.3).
 
 <p align="center">
   <img src="docs/showcase/word-wise.png" alt="A page of On the Origin of Species with empirical underlined and a short definition above it" width="420">
@@ -37,11 +36,10 @@ With lookup-based hints, LexiRead marks a word after it meets your lookup
 threshold and shows a complete short gloss above or below it. You can choose a
 threshold of 1, 2, 3, 5 or 10 lookups. The default is three.
 
-Automatic hints offer help before the first lookup. Choose Rare academic
-words, Balanced or Broader support. Special controls include technical terms,
-subject-specific terms and Academic Word List priority. Automatic hints do not
-add a lookup or review card until you tap one. An intentional tap opens the
-dictionary and records one lookup in KOReader's local dictionary mode.
+Automatic hints offer help before the first lookup. Choose a minimum
+difficulty from A1 through Most difficult. The default is Advanced. You can
+include specialist terms and choose how many hints fit on each line. LexiRead
+records a lookup when you tap a hint to open KOReader's local dictionary.
 
 The glossary works offline. Select it, an installed KOReader dictionary or no
 hint source under **Word Wise → Definition dictionary**. You can also change
@@ -108,18 +106,18 @@ LexiRead is built for English learners who read English books in KOReader.
 
 ## Install
 
-1. Download `lexiread.koplugin.zip` from your chosen release channel:
-   [v0.7.2 Beta](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.2)
-   or [v0.7.1 stable](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.1).
-   This README describes v0.7.2 Beta. The beta version is a prerelease.
+1. Download [lexiread.koplugin.zip](https://github.com/thaiphucc/lexiread.koplugin/releases/download/v0.7.3/lexiread.koplugin.zip).
 2. Unzip the file. Copy `lexiread.koplugin` into KOReader's `plugins`
    directory, with `main.lua` and `_meta.lua` directly inside the plugin
    directory.
 3. Restart KOReader and open a paginated, single-page EPUB.
 4. Open **Tools → LexiRead**. The bundled glossary is selected by default.
 
-If you are upgrading from v0.6.0 or v0.6.1, use the manual installation above.
-Those versions can get stuck while downloading an update.
+When upgrading from v0.6.0 through v0.7.2, use the manual installation above.
+Close KOReader first, move the old plugin folder outside the plugins directory,
+then copy in the new folder. Keep your KOReader settings directory in place
+to retain vocabulary, review progress and lookup history. See the
+[one-time upgrade instructions](docs/updater.md#upgrading-to-v073).
 
 ## Updates
 

@@ -2,6 +2,21 @@
 
 LexiRead can check for a newer stable release, download it over Wi-Fi, verify it, and install it without a computer or an external plugin marketplace. The updater is part of LexiRead; App Store is not required.
 
+## Upgrading to v0.7.3
+
+Versions v0.6.0 through v0.7.2 require a one-time manual upgrade. Their
+in-app installers expect the older index, which v0.7.3 replaces with a new
+word-label database. The old installer can offer the update and then reject
+the ZIP during verification.
+
+Close KOReader. Move the existing LexiRead plugin folder outside the plugins
+directory so you can restore it if needed. Extract the new
+[LexiRead ZIP](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.3)
+into the plugins directory and restart KOReader. Keep the KOReader settings
+directory in place to preserve your vocabulary, lookup history and review
+progress. Once v0.7.3 is running, use the in-app updater for later stable
+releases.
+
 ## User workflow
 
 Open **Tools > LexiRead > About and updates**.
