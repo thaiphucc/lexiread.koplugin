@@ -22,6 +22,28 @@ Package.REQUIRED = {
     "lexiread.koplugin/lexiread/words.lua",
     "lexiread.koplugin/lexiread/auto_hints.lua",
     "lexiread.koplugin/lexiread/richtext.lua",
+    -- Compatibility floor for future archives inspected by this updater.
+    -- Release checks keep this floor aligned with the current source tree.
+    "lexiread.koplugin/lexiread/bookstats.lua",
+    "lexiread.koplugin/lexiread/compat.lua",
+    "lexiread.koplugin/lexiread/context.lua",
+    "lexiread.koplugin/lexiread/definitions.lua",
+    "lexiread.koplugin/lexiread/fsrs.lua",
+    "lexiread.koplugin/lexiread/help.lua",
+    "lexiread.koplugin/lexiread/history.lua",
+    "lexiread.koplugin/lexiread/hub.lua",
+    "lexiread.koplugin/lexiread/jump.lua",
+    "lexiread.koplugin/lexiread/lookup.lua",
+    "lexiread.koplugin/lexiread/lookuplist.lua",
+    "lexiread.koplugin/lexiread/navigation.lua",
+    "lexiread.koplugin/lexiread/review.lua",
+    "lexiread.koplugin/lexiread/schedule.lua",
+    "lexiread.koplugin/lexiread/update/install.lua",
+    "lexiread.koplugin/lexiread/update/net.lua",
+    "lexiread.koplugin/lexiread/update/package.lua",
+    "lexiread.koplugin/lexiread/update/release.lua",
+    "lexiread.koplugin/lexiread/update/ui.lua",
+    "lexiread.koplugin/lexiread/version.lua",
 }
 
 local function safe_path(path)
