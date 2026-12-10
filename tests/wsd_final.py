@@ -24,7 +24,8 @@ class FinalFreezeTests(unittest.TestCase):
     def test_original_simplified_threshold_and_baseline_are_fixed(self):
         development, final = gates()
         frozen = freeze_configuration(tuning(), development, final, {"code.lua": "digest"}, "a" * 40,
-                                      {"decision": "no_hybrid"}, ["bank", "light"])
+                                      {"decision": "no_hybrid", "manifest_sha256": "devhash",
+                                       "source_sha256": {"code.lua": "digest"}}, ["bank", "light"])
         self.assertEqual(frozen["methods"]["dictionary_baseline"], {"abstain": True})
         self.assertEqual(frozen["methods"]["simplified_lesk"], {"min_score": 2, "min_margin": 1})
         self.assertEqual(frozen["final_labels_sha256"], "finalhash")
@@ -47,6 +48,12 @@ class FinalFreezeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "since development tuning"):
             freeze_configuration(tuning(), development, final, {"code.lua": "different"}, "a" * 40,
                                  {"decision": "no_hybrid"}, [])
+
+    def test_ablation_must_bind_the_same_development_sources(self):
+        development, final = gates()
+        with self.assertRaisesRegex(ValueError, "Ablation provenance"):
+            freeze_configuration(tuning(), development, final, {"code.lua": "digest"}, "a" * 40,
+                                 {"decision": "no_hybrid", "manifest_sha256": "other"}, [])
 
     def test_unresolved_hybrid_decision_cannot_be_frozen(self):
         development, final = gates()

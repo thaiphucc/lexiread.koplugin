@@ -23,6 +23,8 @@ def freeze_configuration(tuning, development_gate, final_gate, sources, commit, 
         raise ValueError("The selected hybrid has no Lua batch implementation")
     if tuning.get("source_sha256") != sources:
         raise ValueError("Scorer source changed since development tuning")
+    if ablation.get("manifest_sha256") != tuning["manifest_sha256"] or ablation.get("source_sha256") != sources:
+        raise ValueError("Ablation provenance differs from development tuning")
     methods = {"dictionary_baseline": {"abstain": True},
                "simplified_lesk": {"min_score": 2, "min_margin": 1}}
     curves = {"dictionary_baseline": [], "simplified_lesk": [
