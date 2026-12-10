@@ -28,27 +28,32 @@ end
 
 local base = {
     { path = "lexiread.koplugin/", mode = "directory", index = 0 },
-    { path = "lexiread.koplugin/main.lua", mode = "file", index = 1 },
-    { path = "lexiread.koplugin/_meta.lua", mode = "file", index = 2 },
-    { path = "lexiread.koplugin/LICENSE", mode = "file", index = 3 },
-    { path = "lexiread.koplugin/lexiread-hints.db", mode = "file", index = 4 },
-    { path = "lexiread.koplugin/HINTS-LICENSE.md", mode = "file", index = 5 },
-    { path = "lexiread.koplugin/lexiread/reference-licenses/OEWN-LICENSE.md", mode = "file", index = 6 },
-    { path = "lexiread.koplugin/lexiread/reference-licenses/WORD-LABELS-PROVENANCE.md", mode = "file", index = 7 },
-    { path = "lexiread.koplugin/lexiread/store.lua", mode = "file", index = 8 },
-    { path = "lexiread.koplugin/lexiread/overlay.lua", mode = "file", index = 9 },
-    { path = "lexiread.koplugin/lexiread/library.lua", mode = "file", index = 10 },
-    { path = "lexiread.koplugin/lexiread/hints.lua", mode = "file", index = 11 },
-    { path = "lexiread.koplugin/lexiread/hint_quality.lua", mode = "file", index = 12 },
-    { path = "lexiread.koplugin/lexiread/listchrome.lua", mode = "file", index = 13 },
-    { path = "lexiread.koplugin/lexiread/listheader.lua", mode = "file", index = 14 },
-    { path = "lexiread.koplugin/lexiread/richtext.lua", mode = "file", index = 15 },
-    { path = "lexiread.koplugin/lexiread-word-labels.db", mode = "file", index = 16 },
-    { path = "lexiread.koplugin/lexiread/word_labels.lua", mode = "file", index = 17 },
-    { path = "lexiread.koplugin/lexiread/auto_hints.lua", mode = "file", index = 18 },
+    { path = "lexiread.koplugin/lexiread/reference-licenses/OEWN-LICENSE.md", mode = "file", index = 1 },
 }
+local file_index = 2
+for _, path in ipairs(Package.REQUIRED) do
+    base[#base + 1] = { path = path, mode = "file", index = file_index }
+    file_index = file_index + 1
+end
 local manifest = assert(Package.inspect(reader(base), "0.4.0"))
-assert(manifest.version.minor == 4 and #manifest.files == 18)
+local manifest_paths = {}
+for _, entry in ipairs(manifest.files) do manifest_paths[entry.path] = true end
+local required_paths = {}
+for _, required in ipairs(Package.REQUIRED) do
+    required_paths[required] = true
+    assert(manifest_paths[required], "Archive lost required module: " .. required)
+end
+for _, entry in ipairs(manifest.files) do
+    assert(required_paths[entry.path] or entry.path == "lexiread.koplugin/lexiread/reference-licenses/OEWN-LICENSE.md",
+        "Unexpected fixture entry: " .. entry.path)
+end
+local without_words = {}
+for _, e in ipairs(base) do
+    if e.path ~= "lexiread.koplugin/lexiread/words.lua" then without_words[#without_words + 1] = e end
+end
+local missing_words, missing_reason = Package.inspect(reader(without_words), "0.4.0")
+assert(not missing_words and missing_reason:find("required plugin file", 1, true),
+    "The updater must reject a package without words.lua")
 assert(not Package.inspect(reader(base), "0.6.1"), "Version mismatch must fail")
 assert(not Package.inspect(reader({{ path = "../bad", mode = "file" }}), "0.6.1"))
 assert(not Package.inspect(reader({{ path = "other/main.lua", mode = "file" }}), "0.6.1"))
@@ -58,7 +63,7 @@ assert(not Package.inspect(reader({{ path = "lexiread.koplugin/main.lua", mode =
     { path = "lexiread.koplugin/main.lua", mode = "file" }}), "0.6.1"))
 local unexpected = {}
 for _, e in ipairs(base) do unexpected[#unexpected + 1] = e end
-unexpected[#unexpected + 1] = { path = "lexiread.koplugin/README.txt", mode = "file", index = 19 }
+unexpected[#unexpected + 1] = { path = "lexiread.koplugin/README.txt", mode = "file", index = 20 }
 assert(not Package.inspect(reader(unexpected), "0.6.1"))
 
 assert(Package.parse_checksum(string.rep("A", 64) .. "  lexiread.koplugin.zip") == string.rep("a", 64))

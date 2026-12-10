@@ -89,6 +89,14 @@ function LexiRead:attachDictionary(dictionary)
     if show_dict then
         self.show_wrapper = function(dict, word, results, ...)
             Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID, UNKNOWN_BUTTON_ID)
+            local is_case_alias, case_hint = Words.caseHint(word)
+            if is_case_alias and case_hint then
+                -- StarDict can resolve May to Mayday or Lemay. Keep all native
+                -- entries, but show the exact-case bundled meaning first.
+                local amended = { { dict = Hints.SOURCE, word = word, definition = case_hint } }
+                for _, result in ipairs(results or {}) do amended[#amended + 1] = result end
+                results = amended
+            end
             self:cacheDefinition(word, results)
             local lookup_word = { word = word }
             self.count_button.text_func = function()
@@ -286,6 +294,7 @@ function LexiRead:hintFor(key)
     -- entry of their own. Resolve the same unambiguous OEWN alias used by
     -- automatic hints, but never let an alternate surface displace an exact
     -- glossary hit above.
+    if Words.caseHint(key) then return end
     local labels = self:wordLabelHandle()
     local row = labels and labels:lookup(key)
     local canonical = row and row.canonical
@@ -569,27 +578,31 @@ function LexiRead:buildAutoHints()
         disabled[row.key] = true
     end
     local resolved = {}
-    local function lookup(surface)
-        if type(surface) ~= "string" or surface == "" or disabled[surface] then return end
-        local cached = resolved[surface]
+    local function lookup(key, surface)
+        if type(key) ~= "string" or key == "" or disabled[key]
+            or Words.caseHint(surface) then return end
+        local normalized = Words.key(key)
+        if normalized == "" or disabled[normalized] then return end
+        local cached = resolved[normalized]
         if cached ~= nil then return cached or nil end
-        local row, err = labels:lookup(surface)
+        local row, err = labels:lookup(normalized)
         if err then return nil end
         local record
         if row and AutoHints.classify(row, settings) then
             record = {
-                key = surface, canonical = row.canonical,
+                key = normalized, canonical = row.canonical,
                 band = row.band, specialist = row.specialist,
             }
         end
-        resolved[surface] = record or false
+        resolved[normalized] = record or false
         return record
     end
     local auto = {
         lookup = lookup,
         disabled = disabled,
         line_density = settings.line_density,
-        hint = function(surface, canonical)
+        hint = function(key, canonical, surface)
+            surface = surface or key
             local hint = self:hintFor(surface)
             if not hint and canonical and canonical ~= surface then
                 hint = self:hintFor(canonical)
@@ -671,7 +684,11 @@ function LexiRead:updateMark(key, redraw)
         return
     end
     self.overlay.eligible[key] = marker
-    self.overlay:resetLayout()
+    if key:find(" ", 1, true) then
+        self.overlay:refreshPhrases()
+    else
+        self.overlay:resetLayout()
+    end
     if redraw then UIManager:setDirty(self.ui.dialog, "ui") end
 end
 

@@ -2,6 +2,7 @@ local DataStorage = require("datastorage")
 local SQ3 = require("lua-ljsqlite3/init")
 local logger = require("logger")
 local HintQuality = require("lexiread/hint_quality")
+local Words = require("lexiread/words")
 
 local Hints = {}
 Hints.SOURCE = "lexiread-hints"
@@ -27,7 +28,12 @@ local function open()
 end
 
 function Hints.lookup(word)
-    local key = type(word) == "string" and word:lower() or ""
+    local is_case_alias, case_hint = Words.caseHint(word)
+    if is_case_alias then
+        if case_hint and not HintQuality.code(word, case_hint) then return case_hint end
+        return
+    end
+    local key = Words.key(word)
     if key == "" then return end
     local cached = cache[key]
     if cached ~= nil then return cached or nil end

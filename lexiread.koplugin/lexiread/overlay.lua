@@ -15,6 +15,7 @@ local MAX_LAYOUT_PIXELS = 240000
 local DEFAULT_HINT_FONT_SIZE = 16
 local MIN_HINT_FONT_SIZE = 12
 local NEIGHBOR_GAP = 5
+local PHRASE_KEY = {}
 
 function Overlay.new(document, color, thickness, on_error)
     return setmetatable({
@@ -26,6 +27,25 @@ end
 function Overlay:resetLayout()
     self.page = nil
     self.rendered = nil
+end
+
+function Overlay:refreshPhrases()
+    local phrases = {}
+    for key, value in pairs(self.eligible) do
+        if key:find(" ", 1, true) then
+            local hint = self.hint_position and type(value) == "string" and Words.clean(value)
+            if self.style or (hint and hint ~= "" and #hint <= MAX_HINT_BYTES) then
+                local node = phrases
+                for token in key:gmatch("%S+") do
+                    node[token] = node[token] or {}
+                    node = node[token]
+                end
+                node[PHRASE_KEY] = key
+            end
+        end
+    end
+    self.phrases = next(phrases) and phrases or nil
+    self:resetLayout()
 end
 
 -- Appearance provides a native font alias, a preferred nominal size and
@@ -41,7 +61,7 @@ function Overlay:configure(enabled, style, eligible, hint_position, automatic, h
     self.auto = automatic
     self.auto_disabled = automatic and automatic.disabled or {}
     self.failed = nil
-    self:resetLayout()
+    self:refreshPhrases()
     if enabled and hint_position then
         -- Font:getFace can open font files. Do it when settings change, outside paint.
         self.faces = {}
@@ -95,12 +115,61 @@ local function wordText(document, start, finish, node)
     if not node.text then return end
     local first_byte = byteAt(node, tonumber(first_char))
     local end_byte = byteAt(node, tonumber(last_char))
-    if first_byte and end_byte then return node.text:sub(first_byte, end_byte - 1) end
+    if first_byte and end_byte then return node.text:sub(first_byte, end_byte - 1), first_byte, end_byte end
+end
+
+local function longestPhrase(phrases, tokens, index)
+    local node = phrases[tokens[index].key:lower()]
+    local key, end_index
+    for next_index = index + 1, #tokens do
+        local token = tokens[next_index]
+        if not node or not token.joined then break end
+        node = node[token.key:lower()]
+        if not node then break end
+        if node[PHRASE_KEY] then key, end_index = node[PHRASE_KEY], next_index end
+    end
+    return key, end_index
 end
 
 function Overlay:scan(first, last, width, height)
     local document = self.document
     local manual, automatic = {}, {}
+    local tokens = self.phrases and {}
+    local function addCandidate(key, text, start, finish, order, phrase)
+        local value = self.eligible[key]
+        if not value then
+            if key ~= "" and self.hint_position and self.auto and self.auto.lookup and not self.auto_disabled[key] then
+                local auto = self.auto.lookup(key, text)
+                if auto then
+                    -- Rank all automatic candidates before applying spacing and geometry limits.
+                    automatic[#automatic + 1] = {
+                        key = key, text = text, pos0 = start, pos1 = finish, order = order, auto = auto,
+                    }
+                end
+            end
+            return
+        end
+        if #manual >= MAX_MARKED_WORDS then return end
+        local hint = self.hint_position and type(value) == "string" and Words.clean(value)
+        if not self.style and (not hint or hint == "") then return end
+        local original = document:getScreenBoxesFromPositions(start, finish, true)
+        local whole = (phrase or #original == 1)
+            and document:compareXPointers(start, first) ~= 1
+            and (not last or document:compareXPointers(last, finish) ~= 1)
+        local boxes = {}
+        for _, box in ipairs(original) do
+            local on_screen = clip(box, width, height)
+            if on_screen then boxes[#boxes + 1] = on_screen end
+            if not on_screen or on_screen.h ~= box.h or on_screen.w ~= box.w then whole = false end
+        end
+        if #boxes > 0 then
+            manual[#manual + 1] = {
+                key = key, text = text, pos0 = start, pos1 = finish, order = order, boxes = boxes,
+                hint_text = whole and hint and #hint <= MAX_HINT_BYTES and hint or nil,
+            }
+        end
+    end
+
     local node = {}
     local scanned = 0
     local start = document:getPrevVisibleWordStart(first) or first
@@ -110,48 +179,42 @@ function Overlay:scan(first, last, width, height)
         if not finish or document:compareXPointers(start, finish) ~= 1 then break end
         scanned = scanned + 1
         if document:compareXPointers(first, finish) == 1 then
-            local text = wordText(document, start, finish, node)
+            local text, first_byte, end_byte = wordText(document, start, finish, node)
             local key = Words.key(text)
-            local value = self.eligible[key]
-            local auto = not value and self.hint_position and self.auto
-                and self.auto.lookup and self.auto.lookup(key)
-            if auto and self.auto_disabled[key] then auto = nil end
-            local hint = self.hint_position and type(value) == "string" and Words.clean(value)
-            if (value or auto) and (self.style or (hint and hint ~= "") or auto) then
-                if value then
-                    if #manual < MAX_MARKED_WORDS then
-                        local boxes = {}
-                        local original = document:getScreenBoxesFromPositions(start, finish, true)
-                        for _, box in ipairs(original) do
-                            local on_screen = clip(box, width, height)
-                            if on_screen then boxes[#boxes + 1] = on_screen end
-                        end
-                        if #boxes > 0 then
-                            local whole = #original == 1 and boxes[1].h == original[1].h
-                                and boxes[1].w == original[1].w
-                                and document:compareXPointers(start, first) ~= 1
-                                and (not last or document:compareXPointers(last, finish) ~= 1)
-                            manual[#manual + 1] = {
-                                key = key, text = text, pos0 = start, pos1 = finish, boxes = boxes,
-                                hint_text = whole and hint and #hint <= MAX_HINT_BYTES and hint or nil,
-                                order = order,
-                            }
-                        end
-                    end
-                else
-                    -- Collect all automatic descriptors before ranking. The
-                    -- 8-token distance is applied to selected candidates after
-                    -- sorting, so an early easy word cannot hide a later hard one.
-                    automatic[#automatic + 1] = {
-                        key = key, text = text, pos0 = start, pos1 = finish,
-                        order = order, auto = auto,
-                    }
-                end
+            if tokens then
+                local previous = tokens[#tokens]
+                -- The word scanner can step over punctuation and into another paragraph.
+                -- A phrase can extend only through whitespace in its text node.
+                local joined = previous and previous.end_byte and first_byte and node.path == previous.path
+                    and previous.end_byte < first_byte
+                    and Words.clean(node.text:sub(previous.end_byte, first_byte - 1)) == ""
+                tokens[#tokens + 1] = {
+                    key = key, text = text, start = start, finish = finish, order = order,
+                    path = node.path, node_text = node.text,
+                    first_byte = first_byte, end_byte = end_byte, joined = joined,
+                }
+            else
+                addCandidate(key, text, start, finish, order)
             end
         end
         local next_start = document:getNextVisibleWordStart(start)
         if not next_start or document:compareXPointers(start, next_start) ~= 1 then break end
         start = next_start
+    end
+    if tokens then
+        local index = 1
+        while index <= #tokens do
+            local token = tokens[index]
+            local key, end_index = longestPhrase(self.phrases, tokens, index)
+            if key then
+                local ending = tokens[end_index]
+                local text = token.node_text:sub(token.first_byte, ending.end_byte - 1)
+                addCandidate(key, text, token.start, ending.finish, token.order, true)
+            else
+                addCandidate(token.key, token.text, token.start, token.finish, token.order)
+            end
+            index = (end_index or index) + 1
+        end
     end
     return manual, automatic, { scanned = scanned }
 end
@@ -399,7 +462,7 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
                 for rest = index, #automatic do miss(automatic[rest], "geometry_budget") end
                 break
             end
-            local hint = self.auto.hint(mark.key, mark.auto.canonical)
+            local hint = self.auto.hint(mark.key, mark.auto.canonical, mark.text)
             hint = hint and Words.clean(hint) or nil
             if not hint or hint == "" or #hint > MAX_HINT_BYTES
                 or hint:find("%.%.%.$") or hint:find("…$") then

@@ -25,6 +25,7 @@ end
 
 local function findWord(text, key)
     text = text:gsub("[A-Z]", string.lower)
+    key = key:gsub("[A-Z]", string.lower)
     local first, last = wordRange(text, key)
     if key:find("'", 1, true) then
         local alternate_first, alternate_last = wordRange(text, key:gsub("'", "’"))

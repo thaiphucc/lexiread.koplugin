@@ -30,6 +30,7 @@ function word_labels:lookup(surface)
     if surface == "insulated" then return { canonical = "insulate", band = 5, specialist = 0 } end
     if surface == "ubiquitous" then return { canonical = "ubiquitous", band = 6, specialist = 0 } end
     if surface == "conundrum" then return { canonical = "conundrum", band = 6, specialist = 0 } end
+    if surface == "rip" then return { canonical = "rip", band = 6, specialist = 0 } end
     if surface == "adrenaline" then return nil end
 end
 function word_labels:close() end
@@ -49,6 +50,7 @@ function hints.lookup(key)
     if key == "adrenaline" then return "a body-speeding hormone" end
     if key == "insulate" then return "cover to block heat or sound" end
     if key == "ubiquitous" then return "present almost everywhere" end
+    if key == "rip" then return "a tear or sudden pull" end
     if key == "distribution" then return "the act of distributing" end
 end
 function hints.close() end
@@ -118,7 +120,6 @@ package.loaded["lexiread/overlay"] = {
 }
 package.loaded["lexiread/schedule"] = { startOfDay = function(t) return t end, NEW_PER_DAY = 20 }
 package.loaded["lexiread/store"] = {}
-package.loaded["lexiread/words"] = { key = function(text) return (text or ""):lower() end, clean = function(text) return text end }
 
 local root = arg and arg[1] or "."
 local LexiRead = dofile(root .. "/lexiread.koplugin/main.lua")
@@ -198,6 +199,34 @@ assert(overlay_state.automatic.lookup("insulated").canonical == "insulate",
     "Automatic alias must resolve to the OEWN canonical")
 assert(plugin:hintFor("argument") == bundled_hint)
 local alias_hint, alias_source = plugin:hintFor("insulated")
+assert(plugin:autoHintFor("rip"))
+assert(not plugin.auto_hints.lookup("rip", "RIP"), "An initialism must not get the common-word hint")
+do
+    local dictionary = {
+        enabled_dict_names = { "en-en" },
+        addToDictButtons = function() end,
+        onLookupWord = function() end,
+        showDict = function(_, word, results)
+            return { word = word, results = results }
+        end,
+    }
+    package.loaded["lexiread/compat"].keepZenDictionaryButtons = function() end
+    plugin.cacheDefinition = function() end
+    plugin:attachDictionary(dictionary)
+    local native = { dict = "en-en", definition = "another entry" }
+    local popup = dictionary:showDict("May", { native })
+    assert(popup.results[1].dict == "lexiread-hints"
+        and popup.results[1].definition == "the month between April and June",
+        "Exact-case month result must precede an ambiguous StarDict match")
+    assert(popup.results[2] == native, "Native dictionary results must remain available")
+    popup = dictionary:showDict("may", { native })
+    assert(#popup.results == 1 and popup.results[1] == native,
+        "Lowercase may must not receive the month result")
+    popup = dictionary:showDict("RIP", { native })
+    assert(#popup.results == 1 and popup.results[1] == native,
+        "An unverified initialism must not invent a bundled definition")
+    plugin.cacheDefinition = nil
+end
 assert(alias_hint == "cover to block heat or sound" and alias_source == "lexiread-hints",
     "Manual hints must fall back to the canonical label form")
 assert(plugin:requestedHintFor("insulated") == "cover to block heat or sound",

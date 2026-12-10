@@ -19,6 +19,7 @@ Package.REQUIRED = {
     "lexiread.koplugin/lexiread/listchrome.lua",
     "lexiread.koplugin/lexiread/listheader.lua",
     "lexiread.koplugin/lexiread/word_labels.lua",
+    "lexiread.koplugin/lexiread/words.lua",
     "lexiread.koplugin/lexiread/auto_hints.lua",
     "lexiread.koplugin/lexiread/richtext.lua",
 }

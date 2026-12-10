@@ -362,6 +362,97 @@ do
     assert(#bb.hints == 1)
 end
 
+local function phraseFixture(texts)
+    local overlay, doc = fixture()
+    texts = texts or { "Right  angle triangle. First. Aid Water", "Cycle" }
+    local starts, finishes = {}, {}
+    local function pointer(paragraph, offset)
+        return string.format("/body/p[%d]/text().%d", paragraph, offset)
+    end
+    local function position(xp)
+        local paragraph, offset = xp:match("p%[(%d+)%]/text%(%)%.(%d+)$")
+        return tonumber(paragraph), tonumber(offset)
+    end
+    for paragraph, value in ipairs(texts) do
+        for first, _, finish in value:gmatch("()(%a+)()") do
+            local start = pointer(paragraph, first - 1)
+            starts[#starts + 1] = start
+            -- The native word scanner skips punctuation between words.
+            finishes[start] = pointer(paragraph, finish - 1)
+        end
+    end
+    local next_word = {}
+    for index = 1, #starts - 1 do next_word[starts[index]] = starts[index + 1] end
+    doc.compareXPointers = function(_, a, b)
+        local a_paragraph, a_offset = position(a)
+        local b_paragraph, b_offset = position(b)
+        if a_paragraph ~= b_paragraph then return a_paragraph < b_paragraph and 1 or -1 end
+        if a_offset == b_offset then return 0 end
+        return a_offset < b_offset and 1 or -1
+    end
+    doc.getPageXPointer = function(_, page) return page == 1 and starts[1] or pointer(2, #texts[2]) end
+    doc.getNextVisibleWordStart = function(_, start) return next_word[start] end
+    doc.getNextVisibleWordEnd = function(_, start) return finishes[start] end
+    doc.getTextFromXPointer = function(_, xp) return texts[position(xp)] end
+    doc.getScreenBoxesFromPositions = function(_, start, finish, segments)
+        assert(start == starts[1] and (finish == finishes[starts[1]] or finish == finishes[starts[2]]
+            or finish == finishes[starts[3]]) and segments,
+            "Only the real phrase should request native selection geometry")
+        return { { x = 38, y = 36, w = 76, h = 24 } }
+    end
+    return overlay, doc, starts, finishes
+end
+
+do
+    local overlay, _, starts, finishes = phraseFixture()
+    overlay:configure(true, nil, {
+        ["right angle"] = "corner",
+        ["right angle triangle"] = "shape",
+        ["first aid"] = "care",
+        ["water cycle"] = "rain",
+        right = "correct",
+    }, "above")
+    local bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 1 and bb.hints[1].text == "shape",
+        "The longest manual phrase should show with Auto Hints off")
+    local word = assert(overlay:hit(bb.hints[1].x, bb.hints[1].y))
+    assert(word.key == "right angle triangle" and word.text == "Right  angle triangle")
+    assert(word.pos0 == starts[1] and word.pos1 == finishes[starts[3]],
+        "A tap should use the native endpoints of the entire phrase")
+
+    overlay.eligible["right angle triangle"] = nil
+    overlay:refreshPhrases()
+    bb = destination()
+    overlay:paintTo(bb, 3, 2)
+    assert(#bb.hints == 1 and bb.hints[1].text == "corner",
+        "Removing a mark should refresh the page and expose the shorter phrase")
+end
+
+do
+    local overlay, doc, starts = phraseFixture()
+    overlay:configure(true, "solid", { ["right angle"] = "corner" }, "above", {
+        lookup = function(key) return { canonical = key } end,
+    })
+    local manual, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#manual == 1 and manual[1].key == "right angle")
+    assert(#automatic == 5 and automatic[1].key == "triangle" and automatic[1].order == 3,
+        "A manual phrase should reserve its words while later automatic candidates keep their order")
+
+    overlay:configure(true, "solid", { ["right angle"] = true })
+    manual, automatic = overlay:scan(starts[1], doc:getPageXPointer(2), 150, 110)
+    assert(#manual == 1 and manual[1].key == "right angle" and manual[1].hint_text == nil and #automatic == 0,
+        "The manual mark should remain actionable when inline hints are off")
+end
+
+do
+    local overlay, _, starts, finishes = phraseFixture({ "May Day triangle. First. Aid Water", "Cycle" })
+    overlay:configure(true, nil, { ["may day"] = "spring festival" }, "above")
+    local manual = overlay:scan(starts[1], finishes[starts[3]], 150, 110)
+    assert(#manual == 1 and manual[1].key == "may day" and manual[1].text == "May Day",
+        "A requested phrase must match the page despite case-preserved token keys")
+end
+
 local autoRecord = {
     tier = 1, freq = 3, communication = 1, awl = 1, style = 0, canonical = "haven",
 }
@@ -373,10 +464,13 @@ do
     local overlay = fixture()
     local calls = {}
     local auto = {
-        lookup = autoLookup,
+        lookup = function(key, text)
+            assert(key == "haven" and text == "Haven", "Auto Hints should receive the exact page spelling")
+            return autoLookup(key)
+        end,
         disabled = {},
-        hint = function(surface, canonical)
-            calls[#calls + 1] = { surface = surface, canonical = canonical }
+        hint = function(surface, canonical, text)
+            calls[#calls + 1] = { surface = surface, canonical = canonical, text = text }
             return "refuge"
         end,
     }
@@ -386,7 +480,7 @@ do
     local hint = assert(bb.hints[1], "An automatic hint must paint without manual eligibility")
     local tip = bb.rectangles[#bb.rectangles]
     assert(tip.x == 62 and tip.y == 49, "An automatic hint should point to its word")
-    assert(calls[1].surface == "haven" and calls[1].canonical == "haven")
+    assert(calls[1].surface == "haven" and calls[1].canonical == "haven" and calls[1].text == "Haven")
     assert(overlay:hit(hint.x, hint.y).key == "haven")
     assert(overlay:hit(52, 55) == nil, "An automatic hint must not make the unmarked word tappable")
 
