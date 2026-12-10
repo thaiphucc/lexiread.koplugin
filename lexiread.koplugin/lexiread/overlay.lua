@@ -145,6 +145,62 @@ local function contractionSuffix(text, start)
     return contraction_suffixes[text:sub(start, boundary - 1):lower()]
 end
 
+local function hasUnquotedPrefix(document, start, parent, node, first_byte)
+    if not document.getPrevVisibleChar then return false end
+    local cursor, offset, byte = start, tonumber(start:match("%.(%d+)$")), first_byte
+    if not offset then return false end
+    for _ = 1, 128 do
+        local previous = document:getPrevVisibleChar(cursor)
+        if not previous then return true end
+        local path, previous_offset = previous:match("^(.*)%.(%d+)$")
+        if not path then return false end
+        if path:sub(1, #parent + 1) ~= parent .. "/" then return true end
+        -- A preceding node may contain an opening quote; do not assume it is
+        -- absent or scan an unbounded amount of another text node.
+        if path ~= node.path or tonumber(previous_offset) ~= offset - 1 then return false end
+        byte = byte - 1
+        while byte > 0 do
+            local value = node.text:byte(byte)
+            if not value or value < 128 or value >= 192 then break end
+            byte = byte - 1
+        end
+        if byte < 1 then return false end
+        local char = node.text:sub(byte, byte)
+        local curly = node.text:sub(byte, byte + 2)
+        if char == "'" or char == '"' or curly == "‘" or curly == "’"
+            or curly == "“" or curly == "”" then return false end
+        cursor, offset = previous, offset - 1
+    end
+    return false
+end
+
+-- Only suppress a split negative contraction when CRE confirms that the
+-- direct inline child is adjacent on the same rendered line.
+local function splitNegativeSuffix(document, start, finish, text, node, first_byte, end_byte)
+    if not (document.getNextVisibleChar and text and text:lower():match("n$")
+        and end_byte and end_byte + 2 == #node.text and node.text:sub(end_byte, end_byte + 2) == "’") then return end
+    if not first_byte then return end
+    local parent = node.path:match("^(.-)/text%(%)%[%d+%]$")
+    if not parent then return end
+    if not hasUnquotedPrefix(document, start, parent, node, first_byte) then return end
+    local next_start = document:getNextVisibleWordStart(start)
+    local next_path = next_start and next_start:match("^(.*)%.0$")
+    if not next_path or next_path:match("^(.-)/[%w]+/text%(%)$") ~= parent then return end
+    local next_finish = document:getNextVisibleWordEnd(next_start)
+    if not next_finish or wordText(document, next_start, next_finish, {}) ~= "t" then return end
+    local after = document:getNextVisibleChar(finish)
+    local adjacent = after and document:getNextVisibleChar(after)
+    if not adjacent or document:compareXPointers(adjacent, next_start) ~= 0 then return end
+    local left = document:getScreenBoxesFromPositions(start, finish, true)
+    local quote = document:getScreenBoxesFromPositions(finish, after, true)
+    local right = document:getScreenBoxesFromPositions(next_start, next_finish, true)
+    local a, q, b = left and left[1], quote and quote[1], right and right[1]
+    if not a or not q or not b or #left ~= 1 or #quote ~= 1 or #right ~= 1
+        or a.y ~= q.y or q.y ~= b.y or q.x ~= a.x + a.w
+        or b.x ~= q.x + q.w then return end
+    return next_start
+end
+
 
 function Overlay:scan(first, last, width, height)
     local document = self.document
@@ -186,7 +242,7 @@ function Overlay:scan(first, last, width, height)
     end
 
     local node = {}
-    local scanned, first_visible = 0, true
+    local scanned, first_visible, suppressed_start = 0, true, nil
     local start = document:getPrevVisibleWordStart(first) or first
     for order = 1, MAX_WORDS_SCANNED do
         if scanned >= MAX_WORDS_SCANNED then break end
@@ -197,6 +253,7 @@ function Overlay:scan(first, last, width, height)
         if document:compareXPointers(first, finish) == 1 then
             local text, first_byte, end_byte = wordText(document, start, finish, node)
             local token_start = start
+            local split_suffix = splitNegativeSuffix(document, start, finish, text, node, first_byte, end_byte)
             local base_text, base_finish, base_end
             -- CRE may return each side of an apostrophe as a separate word.
             -- Keep the native endpoints, but resolve the orthographic word.
@@ -244,6 +301,8 @@ function Overlay:scan(first, last, width, height)
                 scanned = scanned + 1
             end
             local key = Words.key(text)
+            if split_suffix or suppressed_start == token_start then key = "" end
+            suppressed_start = split_suffix
             local reconstructed_end = end_byte
             local crosses_page = base_text and last and document:compareXPointers(last, finish) == 1
             local base_key = base_text and key:match("'s$") and Words.key(base_text)

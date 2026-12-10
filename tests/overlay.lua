@@ -406,6 +406,81 @@ local function phraseFixture(texts)
     return overlay, doc, starts, finishes
 end
 
+local function splitNegativeFixture(quoted, external_quote, separator_width)
+    local overlay, doc = fixture()
+    local left, right, tail = "/body/p/text()[1]", "/body/p/em/text()", "/body/p/text()[2]"
+    local prefix = quoted and "‘green’" or external_quote and "green’" or "don’"
+    local start = left .. (quoted and ".1" or ".0")
+    local finish = left .. (quoted and ".6" or external_quote and ".5" or ".3")
+    local suffix, suffix_end, control, control_end = right .. ".0", right .. ".1", tail .. ".1", tail .. ".2"
+    local order = { [start] = 1, [finish] = 2, [left .. (quoted and ".7" or external_quote and ".6" or ".4")] = 3,
+        [suffix] = 4, [suffix_end] = 5, [control] = 6, [control_end] = 7 }
+    doc.compareXPointers = function(_, a, b)
+        return order[a] == order[b] and 0 or (order[a] < order[b] and 1 or -1)
+    end
+    doc.getPrevVisibleWordStart = function() return nil end
+    doc.getPrevVisibleChar = function(_, xp)
+        if quoted and xp == start then return left .. ".0" end
+        if external_quote and xp == start then return "/body/p/span/text().0" end
+    end
+    doc.getNextVisibleWordStart = function(_, xp)
+        if xp == start then return suffix end
+        if xp == suffix then return control end
+    end
+    doc.getNextVisibleWordEnd = function(_, xp)
+        if xp == start then return finish end
+        if xp == suffix then return suffix_end end
+        if xp == control then return control_end end
+    end
+    doc.getNextVisibleChar = function(_, xp)
+        if xp == finish then return left .. (quoted and ".7" or external_quote and ".6" or ".4") end
+        return suffix
+    end
+    doc.getTextFromXPointer = function(_, xp)
+        if external_quote and xp == "/body/p/span/text().0" then return "‘" end
+        if xp:find("text%(%).*%[%d+%]") and xp:find(left, 1, true) then return prefix end
+        if xp:find(right, 1, true) then return "t" end
+        return " t"
+    end
+    doc.getScreenBoxesFromPositions = function(_, a)
+        if a == start then return { {x = 10, y = 20, w = 30, h = 20} } end
+        if a == finish then return { {x = 40, y = 20, w = 4, h = 20} } end
+        return { {x = 44 + (separator_width or 0), y = 20, w = 10, h = 20} }
+    end
+    overlay:configure(true, nil, {}, "above", {
+        lookup = function(key) return { canonical = key } end, disabled = {},
+    })
+    return overlay, start
+end
+
+do
+    local overlay, start = splitNegativeFixture(false)
+    local _, automatic = overlay:scan(start, nil, 150, 110)
+    assert(#automatic == 1 and automatic[1].key == "t",
+        "Suppress the split negative contraction but keep the independent letter")
+end
+
+do
+    local overlay, start = splitNegativeFixture(true)
+    local _, automatic = overlay:scan(start, nil, 150, 110)
+    assert(#automatic == 3 and automatic[1].key == "green" and automatic[2].key == "t",
+        "A closing quotation must not suppress either word")
+end
+
+do
+    local overlay, start = splitNegativeFixture(false, true)
+    local _, automatic = overlay:scan(start, nil, 150, 110)
+    assert(#automatic == 3 and automatic[1].key == "green" and automatic[2].key == "t",
+        "An opening quotation in a preceding node must preserve both words")
+end
+
+do
+    local overlay, start = splitNegativeFixture(false, false, 8)
+    local _, automatic = overlay:scan(start, nil, 150, 110)
+    assert(#automatic == 3 and automatic[1].key == "don" and automatic[2].key == "t",
+        "An inline rendered separator must not suppress either word")
+end
+
 do
     local overlay, doc, starts = phraseFixture({ "don't we’re haven’t 'quoted' t", "end" })
     overlay:configure(true, nil, {}, "above", {
