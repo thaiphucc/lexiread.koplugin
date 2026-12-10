@@ -115,10 +115,10 @@ def lock_candidates(candidates, native_rows, targets, observed_pilot, minimum_ho
     return result
 
 
-def require_heldout_support(corpus_cases, labels):
+def require_heldout_support(corpus_cases, labels, frozen_groups):
     development = {row["lemma"] for row in corpus_cases if row["split"] == "development"}
     heldout_cases = {row["candidate_id"]: row for row in corpus_cases if row["split"] == "holdout"}
-    heldout = {row["lemma"] for row in heldout_cases.values()} - development
+    heldout = set(frozen_groups) - development
     clear_groups = {heldout_cases[row["candidate_id"]]["lemma"] for row in labels
                     if row["review_status"] == "clear"} & heldout
     if len(clear_groups) < 2:
@@ -289,6 +289,7 @@ def main():
     final.add_argument("--first-answers-dir", type=Path, required=True)
     final.add_argument("--second-answers-dir", type=Path, required=True)
     final.add_argument("--adjudication-answers-dir", type=Path)
+    final.add_argument("--split-metadata", type=Path)
     final.add_argument("--corpus", type=Path, required=True)
     final.add_argument("--source-dir", type=Path, required=True)
     final.add_argument("--first-dir", type=Path, required=True)
@@ -401,7 +402,12 @@ def main():
             raise ValueError("Locked labels do not match corpus split")
         clear = require_review_gate(labels, manifest["split"])
         if manifest["split"] == "holdout":
-            require_heldout_support(corpus["cases"], labels)
+            if not args.split_metadata:
+                raise ValueError("Frozen split metadata is required for held-out lemma support")
+            split_metadata = json.loads(args.split_metadata.read_text(encoding="utf-8"))
+            if split_metadata["candidate_sha256"] != corpus["provenance"]["candidate_sha256"]:
+                raise ValueError("Frozen split metadata belongs to a different candidate pool")
+            require_heldout_support(corpus["cases"], labels, split_metadata["heldout_only_lemmas"])
         gate_name = "development-review-lock.json" if manifest["split"] == "development" else "final-review-lock.json"
         gate_path = args.out.parent / gate_name
         if args.out.exists() or gate_path.exists():
@@ -416,6 +422,7 @@ def main():
                                "corpus_sha256": manifest["corpus_sha256"], "clear": clear,
                                "candidate_sha256": corpus["provenance"]["candidate_sha256"],
                                "selection_sha256": manifest["selection_sha256"],
+                               "split_metadata_sha256": file_sha256(args.split_metadata) if args.split_metadata else None,
                                "total": len(labels), "locked_sha256": file_sha256(args.out)})
         print(f"LOCKED REVIEWS split={manifest['split']} clear={clear} total={len(labels)}")
 

@@ -90,9 +90,11 @@ class AnnotationTests(unittest.TestCase):
         labels = [{"candidate_id": "a", "review_status": "clear"},
                   {"candidate_id": "b", "review_status": "unclear"}]
         with self.assertRaisesRegex(ValueError, "two held-out-only"):
-            require_heldout_support(corpus, labels)
+            require_heldout_support(corpus, labels, {"new-a", "new-b"})
         labels[1]["review_status"] = "clear"
-        require_heldout_support(corpus, labels)
+        require_heldout_support(corpus, labels, {"new-a", "new-b"})
+        with self.assertRaisesRegex(ValueError, "two held-out-only"):
+            require_heldout_support(corpus, labels, {"new-a", "different-frozen-group"})
 
     def test_changed_blind_answer_cannot_be_locked(self):
         with tempfile.TemporaryDirectory() as directory:
