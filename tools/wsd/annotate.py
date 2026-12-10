@@ -227,6 +227,11 @@ def load_assignments(directory, protocol_sha):
     return result
 
 
+def validate_answer_hash(assignment, path):
+    if file_sha256(path) != assignment["answers_sha256"]:
+        raise ValueError(f"Reviewer answer hash changed: {path}")
+
+
 def require_review_gate(labels, split):
     if split not in {"development", "holdout"}:
         raise ValueError(f"Unknown review split: {split}")
@@ -281,6 +286,9 @@ def main():
     prepare.add_argument("--out-dir", type=Path, required=True)
     prepare.add_argument("--split", choices=["development", "holdout"], required=True)
     final = sub.add_parser("lock-reviews")
+    final.add_argument("--first-answers-dir", type=Path, required=True)
+    final.add_argument("--second-answers-dir", type=Path, required=True)
+    final.add_argument("--adjudication-answers-dir", type=Path)
     final.add_argument("--corpus", type=Path, required=True)
     final.add_argument("--source-dir", type=Path, required=True)
     final.add_argument("--first-dir", type=Path, required=True)
@@ -359,6 +367,9 @@ def main():
             first_assignment = first_assignments[block["name"]]
             second_assignment = second_assignments[block["name"]]
             validate_reviewer_pair(block, first_assignment, second_assignment)
+            answer_name = Path(block["name"]).stem + ".json"
+            validate_answer_hash(first_assignment, args.first_answers_dir / answer_name)
+            validate_answer_hash(second_assignment, args.second_answers_dir / answer_name)
             if file_sha256(first_path) != first_assignment["output_sha256"] or file_sha256(second_path) != second_assignment["output_sha256"]:
                 raise ValueError(f"Reviewer output hash changed: {block['name']}")
             adjudication_path = args.adjudication_dir / block["name"] if args.adjudication_dir else None
@@ -368,6 +379,9 @@ def main():
                 if not args.adjudicator or not adjudicator:
                     raise ValueError("Adjudication requires a named reviewer and provenance")
                 validate_adjudicator(adjudicator, first_assignment, second_assignment)
+                if not args.adjudication_answers_dir:
+                    raise ValueError("Adjudication answer provenance is required")
+                validate_answer_hash(adjudicator, args.adjudication_answers_dir / answer_name)
                 if file_sha256(adjudication_path) != adjudicator["output_sha256"]:
                     raise ValueError(f"Adjudication output hash changed: {block['name']}")
             labels.extend(validate_reviews(source_rows, read_csv(first_path), read_csv(second_path), adjudication))
@@ -376,6 +390,9 @@ def main():
                 "first_reviewer": first_assignment["reviewer"], "second_reviewer": second_assignment["reviewer"],
                 "first_reviewer_type": first_assignment["reviewer_type"], "second_reviewer_type": second_assignment["reviewer_type"],
                 "first_sha256": file_sha256(first_path), "second_sha256": file_sha256(second_path),
+                "first_answer_sha256": first_assignment["answers_sha256"],
+                "second_answer_sha256": second_assignment["answers_sha256"],
+                "adjudication_answer_sha256": adjudicator["answers_sha256"] if adjudicator else None,
                 "adjudication_sha256": file_sha256(adjudication_path) if adjudication else None,
                 "adjudicator": adjudicator["reviewer"] if adjudicator else None,
             })

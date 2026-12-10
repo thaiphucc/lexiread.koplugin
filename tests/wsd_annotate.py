@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.wsd.annotate import lock_candidates, make_review_rows, require_heldout_support, require_review_gate, validate_reviews, write_blind_blocks
+from tools.wsd.annotate import lock_candidates, make_review_rows, require_heldout_support, require_review_gate, validate_answer_hash, validate_reviews, write_blind_blocks
 
 
 def candidate(identifier="book:bank:2", split="dev"):
@@ -93,6 +93,13 @@ class AnnotationTests(unittest.TestCase):
             require_heldout_support(corpus, labels)
         labels[1]["review_status"] = "clear"
         require_heldout_support(corpus, labels)
+
+    def test_changed_blind_answer_cannot_be_locked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "answer.json"
+            path.write_text("changed", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "answer hash changed"):
+                validate_answer_hash({"answers_sha256": "old"}, path)
 
 
     def test_review_cannot_replace_candidate_sense_ids(self):
