@@ -171,6 +171,17 @@ Record only configurations actually run: host and version, color mode,
 resolution, orientation, theme, entry path, assertions, and screenshots. An
 untested host, size, orientation, or device is a coverage gap, not a pass.
 
+## Target-device performance
+
+For performance-sensitive work, attempt a target CPU/ISA emulation benchmark
+for Kindle Paperwhite 5 and a specified Kobo model when a suitable environment
+is available. Use representative KOReader workloads and record the device
+model, CPU/ISA, runtime, emulator, host, workload, and measurement method.
+Report an unavailable or unvalidated emulator as a coverage gap. Label
+emulated timings separately; do not assume they match physical-device latency,
+memory, rendering, or power use. Physical-device results remain the evidence
+for performance on that hardware.
+
 ## Customization contract
 
 LexiRead is a reading aid, not a fixed curriculum. Users must be able to tune
