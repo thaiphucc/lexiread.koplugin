@@ -7,8 +7,8 @@ each word, and schedules offline reviews. Your reading context connects the
 page, the word and the next review, without moving your vocabulary to a cloud
 service.
 
-**v0.7.4 stable for KOReader 2026.07.1.**
-[Download LexiRead v0.7.4](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.4).
+**v0.7.5 (stable channel) for KOReader 2026.07.1.**
+[Download the latest stable LexiRead release](https://github.com/thaiphucc/lexiread.koplugin/releases/latest).
 
 <p align="center">
   <img src="docs/showcase/word-wise.png" alt="A page of On the Origin of Species with empirical underlined and a short definition above it" width="420">
@@ -106,7 +106,7 @@ LexiRead is built for English learners who read English books in KOReader.
 
 ## Install
 
-1. Download [lexiread.koplugin.zip](https://github.com/thaiphucc/lexiread.koplugin/releases/download/v0.7.4/lexiread.koplugin.zip).
+1. Download [lexiread.koplugin.zip](https://github.com/thaiphucc/lexiread.koplugin/releases/latest/download/lexiread.koplugin.zip).
 2. Unzip the file. Copy `lexiread.koplugin` into KOReader's `plugins`
    directory, with `main.lua` and `_meta.lua` directly inside the plugin
    directory.

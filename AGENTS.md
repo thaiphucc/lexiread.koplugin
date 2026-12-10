@@ -84,6 +84,24 @@ A test may use private assets only through a documented local path. Keep the
 asset out of Git, fail or skip explicitly when it is missing, and record the
 coverage gap. Never present a skipped private-data check as a pass.
 
+## Automatic delivery and verification reuse
+
+- For authorized project changes, commit only the completed task's own files,
+  then merge and release automatically when every applicable gate passes.
+  Follow [automatic merge and publication](docs/product-quality.md#automatic-merge-and-publication);
+  an explicit user instruction to defer or stop takes precedence.
+- For review or test requests, run a fresh check if explicitly requested.
+  Otherwise reuse the immediately preceding passing evidence when it covers the
+  requested behavior and still identifies the same candidate, test inputs,
+  environment and relevant dependencies. Report what was reused.
+  If evidence is missing or mismatched, run the smallest applicable check, or
+  add a discriminating test for an uncovered risk when edits are authorized.
+  For review-only work, report coverage gaps without editing. Do not create
+  duplicate tests merely to avoid a rerun.
+- Re-run affected checks after a relevant change. Failed, skipped, missing,
+  stale, or inconclusive evidence never satisfies a gate. Preserve independent
+  review and all applicable native, packaging, and release requirements.
+
 ## Plugin invariants
 
 - Keep settings in KOReader’s native LexiRead submenu. Back restores the
