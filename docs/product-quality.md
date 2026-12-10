@@ -114,7 +114,7 @@ For each finding, record the build and configuration, steps, expected and observ
 
 Verify and record the build proposed for release. The automated [Check and package workflow](../.github/workflows/check.yml) runs the portable context regressions, builds the installable ZIP, checks its required files and databases, and validates harness syntax. Its tag job verifies the release version, generates and checks the ZIP checksum, and creates a draft. Smoke-test the installable ZIP in a clean profile when packaging or initialization changed. Keep publication subject to explicit authorization. A `LEXIREAD QUALITY SKIP` result (exit 3) is a coverage gap, never a pass.
 
-Before publication, require passing applicable deterministic and package checks, observed native results for changed critical journeys, and completed screenshot review for changed layouts. Resolve blocking behavior and legibility findings and retest them on the candidate. Record deferred findings, any untested configurations, and any physical-device limits. Missing required evidence keeps the candidate in draft. Use independent review when the scope warrants it and record who evaluated the build.
+Before publication, require passing applicable deterministic and package checks, observed native results for changed critical journeys, and completed screenshot review for changed layouts. Check the README against the intended candidate using the [README and release documentation contract](../skills/lexiread-quality/SKILL.md#readme-and-release-documentation). Resolve blocking behavior and legibility findings and retest them on the candidate. Record deferred findings, any untested configurations, and any physical-device limits. Missing required evidence keeps the candidate in draft. Use independent review when the scope warrants it and record who evaluated the build.
 
 Keep one evidence record per candidate with the draft release or in the working handoff until there is a draft. Update the record and rerun affected checks if the candidate changes.
 
@@ -122,6 +122,7 @@ Keep one evidence record per candidate with the draft release or in the working 
 | --- | --- |
 | Candidate | Commit, tag or version, ZIP checksum |
 | Deterministic and package checks | Commands, outcomes, log paths, and any skipped checks |
+| README | Candidate version, release channel, KOReader target, tag-specific install links when applicable, and verification of public feature claims |
 | Native and screenshot review | KOReader version, configuration, dimensions, entry points, outcomes, capture paths, and reviewer |
 | Findings | Severity, disposition, and passing retest evidence or accepted deferral |
 | Coverage gaps | Untested profiles, states, input methods, or physical devices |

@@ -13,7 +13,8 @@ Read only the guidance for the current task.
 
 | Work | Required skill |
 | --- | --- |
-| Reader-facing behavior, UI design, UI review, or release readiness | [`lexiread-quality`](skills/lexiread-quality/SKILL.md) |
+| Reader-facing behavior, UI design, or UI review | [`lexiread-quality`](skills/lexiread-quality/SKILL.md) |
+| Write or update the README, or prepare a release | [`lexiread-quality`](skills/lexiread-quality/SKILL.md), including the [README and release documentation contract](skills/lexiread-quality/SKILL.md#readme-and-release-documentation) |
 | Integration with another reader UI (stock KOReader, ZenOS, SimpleUI) or a layout across sizes and color modes | [`lexiread-quality`](skills/lexiread-quality/SKILL.md), including the UI/display matrix |
 | KOReader widgets, lifecycle, integration, storage, or emulator setup | `koplugin-skill` under `.agents/skills/` or the host skill catalog |
 | Find a capability the current tools lack | `find-skills` |

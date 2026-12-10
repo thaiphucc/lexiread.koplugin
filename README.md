@@ -1,148 +1,152 @@
 # LexiRead for KOReader
 
-LexiRead helps you learn English words while reading. It keeps short definitions
-close to the page, remembers where you met each word, and schedules offline
-reviews when you want them. Your vocabulary and reading history stay on your
-device.
+Build an English vocabulary from the books you read.
 
-Release **v0.7.2** for KOReader 2026.07.1.
+LexiRead puts short Word Wise hints inside KOReader, remembers where you met
+each word, and schedules offline reviews. Your reading context connects the
+page, the word and the next review, without moving your vocabulary to a cloud
+service.
 
-<p align="center">
-  <img src="docs/showcase/word-wise.png" alt="Word Wise hint for melancholy in Alice's Adventures in Wonderland" width="420">
-</p>
-
-## Read first
-
-- **Word Wise hints.** After a word reaches your lookup threshold, LexiRead
-  shows a short gloss above or below it. Choose the position, hint spacing,
-  underline style, and definition source.
-- **Room between lines.** Use **Word Wise → Definitions on page → Line
-  spacing for this book** to make space for hints. This is KOReader's native
-  line spacing setting for the open book.
-- **Automatic hints.** LexiRead can help with useful words before you have
-  looked them up. W/S frequency, Longman Communication 9000, academic-word and
-  domain labels decide which words are worth showing. A small caret points
-  from a visible hint to its word. Tapping the gloss records a lookup.
-- **A real dictionary behind every word.** Hold a word for the full entry from
-  your installed dictionaries. The popup keeps LexiRead actions for marking a
-  word known or opening its profile.
-
-The built-in glossary works offline. You can instead use an installed English
-StarDict dictionary for native lookup and saved definitions.
+**v0.7.2 Beta for KOReader 2026.07.1.**
+[Download the beta](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.2)
+· [Get the latest stable release, v0.7.1](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.1).
 
 <p align="center">
-  <img src="docs/showcase/auto-hint.png" alt="Automatic hint for curious in Alice's Adventures in Wonderland" width="420">
+  <img src="docs/showcase/word-wise.png" alt="A page of Alice's Adventures in Wonderland with an underline below melancholy and the short gloss sad and gloomy" width="420">
 </p>
 
-All screenshots show *Alice's Adventures in Wonderland* (Project Gutenberg)
-read in KOReader 2026.07.1, not a mockup.
+## Reasons to use LexiRead
 
-## Remember the word, not just the count
+LexiRead helps English learners keep reading while their vocabulary grows.
 
-A word profile brings together the information that helps you recognise it
-later:
+- **Decide how much help you need.** Choose a lookup threshold, hint position
+  and spacing. Or choose automatic hints for academic, technical or
+  subject-specific words before you have looked them up.
+- **Review the word with its story.** A profile keeps a definition and a saved
+  passage. Lookup history includes the chapter, timestamp and a way back to
+  the passage when a locator is available.
+- **Learn at your own pace.** Set daily limits, review order, recall mode and
+  scheduling preferences. LexiRead uses native KOReader screens and controls.
+- **Keep your reading on your reader.** Hints, saved words and offline reviews
+  work without an account. Your vocabulary and settings stay outside the
+  plugin directory so they survive updates.
 
-- the saved short definition;
-- the sentence and chapter where you read it;
-- learning status, lookup count and books;
-- lookup history, with a direct jump back to the saved reading position.
+## Meet a word in context
+
+With lookup-based hints, LexiRead marks a word after it meets your lookup
+threshold and shows a complete short gloss above or below it. You can choose a
+threshold of 1, 2, 3, 5 or 10 lookups. The default is three.
+
+Automatic hints offer help before the first lookup. Choose Rare academic
+words, Balanced or Broader support. Special controls include technical terms,
+subject-specific terms and Academic Word List priority. Automatic hints do not
+add a lookup or review card until you tap one. An intentional tap opens the
+dictionary and records one lookup in KOReader's local dictionary mode.
+
+The glossary works offline. Select it, an installed KOReader dictionary or no
+hint source under **Word Wise → Definition dictionary**. You can also change
+the hint appearance and open **Word Wise → Definitions on page → Line spacing
+for this book** to adjust KOReader's native line spacing for the current book.
 
 <p align="center">
-  <img src="docs/showcase/popup.png" alt="LexiRead actions in the KOReader dictionary popup" width="300">
-  <img src="docs/showcase/profile.png" alt="Word profile with definition and reading context" width="300">
+  <img src="docs/showcase/auto-hint.png" alt="A short gloss eager to learn or know more appears above curious in Alice's Adventures in Wonderland" width="420">
 </p>
+
+Every screenshot in this README shows *Alice's Adventures in Wonderland*
+(Project Gutenberg) in KOReader on the desktop runtime.
+
+## Keep the vocabulary you meet
+
+Hold a word for the native KOReader dictionary popup, then open its LexiRead
+profile or update its learning status. Profiles show a saved definition,
+learning status, lookup count, book count and the latest saved passage.
+Lookup history carries the chapter and timestamp when those details are
+available, and can reopen the original passage if its locator is usable.
+
+**My words** offers search, learning-status filters and several sort orders.
+**This book** summarizes the current book's lookups, unique words, repeated
+lookups and chapter breakdown. Use an enabled English-English StarDict
+dictionary for full dictionary entries; the bundled LexiRead glossary only
+provides short hints.
 
 <p align="center">
-  <img src="docs/showcase/history.png" alt="Lookup history for a word in Alice's Adventures in Wonderland" width="300">
-  <img src="docs/showcase/this-book.png" alt="This book's lookup report" width="300">
+  <img src="docs/showcase/profile.png" alt="A word profile with learning status, lookup and book counts, definition, and a reading passage" width="320">
 </p>
 
-## Review without leaving KOReader
+## Review without losing the passage
 
-Review opens a list of words that are due. Select a word to see its definition
-and reading context, then grade it. FSRS-6 schedules the next review, and the
-buttons show the next interval before you choose.
+The offline review queue uses FSRS-6 scheduling. Grade words with Again, Hard,
+Good or Easy. The answer view can include a definition, saved reading context,
+an optional gloss and the source dictionary. Again/Hard/Good/Easy interval
+previews follow your settings.
 
-- **Again / Hard / Good / Easy** with interval previews.
-- **Review settings** for daily new-word limits, review order, answer
-  dictionary and content, recall-first cards, target retention, maximum
-  interval, Again delay, undo depth, and interval labels.
-- **Undo last grade** restores the previous scheduling state.
-- **Back to Review** preserves the session; **Close** ends it.
-- A daily new-card limit is shown separately from an empty queue.
-- **Long-press help** on menu rows, word lists, and review cards explains each
-  action without leaving the current screen.
+Set the number of new cards per day, daily start time, review order and session
+length. You can choose Show answer or Recall first, adjust retention and
+scheduling, configure Again delay, and turn undo on or off. Long-press help
+explains review screens and settings. On classic Menu screens, existing hold
+actions stay available as explicit buttons.
 
 <p align="center">
-  <img src="docs/showcase/review-list.png" alt="Review list with a due word" width="300">
-  <img src="docs/showcase/review.png" alt="Review answer with definition and grade intervals" width="300">
+  <img src="docs/showcase/review.png" alt="A review answer for melancholy with a detailed dictionary definition and Again, Hard, Good and Easy buttons" width="320">
 </p>
 
-<p align="center">
-  <img src="docs/showcase/review-undo.png" alt="Undo the most recent review grade" width="300">
-</p>
+## Check that it fits your reading
 
-## Keep the library useful
+LexiRead is built for English learners who read English books in KOReader.
 
-**My words** is a searchable, filterable list of the words you have saved.
-**This book** is a read-only report of lookups in the current book. Neither
-screen asks you to manage LexiRead instead of reading.
-
-<p align="center">
-  <img src="docs/showcase/library.png" alt="My words with search, filter and sort" width="300">
-  <img src="docs/showcase/settings.png" alt="Word Wise and automatic hint settings" width="300">
-</p>
+- Inline hints need a paginated, single-page EPUB. Scroll view and two-page
+  layouts do not display the LexiRead overlay.
+- The bundled glossary provides English short hints, not translations or
+  complete dictionary entries. Automatic hint selection uses English
+  frequency and subject metadata.
+- Full lookup comes from your enabled KOReader dictionaries. In external
+  dictionary mode, choose KOReader's local dictionary mode for inline lookups.
+- Device compatibility is limited to configurations actually tested. A
+  screenshot proves the rendered configuration, not every physical E Ink
+  device or reader host.
+- There is no cross-device vocabulary sync or remote reading-history storage.
 
 ## Install
 
-1. Download `lexiread.koplugin.zip` from the
-   [latest release](https://github.com/thaiphucc/lexiread.koplugin/releases/latest).
-2. Unzip it and copy the `lexiread.koplugin` folder into KOReader's `plugins`
-   directory. The folder must contain `main.lua` and `_meta.lua`.
-3. Restart KOReader and open a paginated EPUB.
+1. Download `lexiread.koplugin.zip` from your chosen release channel:
+   [v0.7.2 Beta](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.2)
+   or [v0.7.1 stable](https://github.com/thaiphucc/lexiread.koplugin/releases/tag/v0.7.1).
+   This README describes v0.7.2 Beta. The beta version is a prerelease.
+2. Unzip the file. Copy `lexiread.koplugin` into KOReader's `plugins`
+   directory, with `main.lua` and `_meta.lua` directly inside the plugin
+   directory.
+3. Restart KOReader and open a paginated, single-page EPUB.
 4. Open **Tools → LexiRead**. The bundled glossary is selected by default.
 
-LexiRead's inline overlay works in EPUBs in paginated, single-page view.
-Lookups, profiles, My words and Review also work with other document formats
-that KOReader can open.
-
-## Updates without a cable
-
-Open **Tools → LexiRead → About and updates → Check for updates** to see the
-latest stable release, its notes, and its size. LexiRead downloads only when
-you choose **Download and install**.
-
 If you are upgrading from v0.6.0 or v0.6.1, use the manual installation above.
-Those releases can get stuck while downloading an update.
+Those versions can get stuck while downloading an update.
 
-The package is checked against its published SHA-256 checksum and inspected
-before installation. LexiRead stages the update, backs up the current plugin
-and vocabulary database, and restores the plugin if replacement fails. You can
-choose **Restart now** or **Restart later**. New Lua code becomes active only
-after KOReader restarts.
+## Updates
 
-Update checks are optional, manual by default, and use the official GitHub
-release feed. There is no telemetry, vocabulary upload, account, or background
-polling.
+Open **Tools → LexiRead → About and updates → Check for updates**. Update
+checks are optional and manual by default; you can instead allow one check per
+book-open day. They use GitHub's stable releases and do not install beta
+prereleases.
 
-<p align="center">
-  <img src="docs/showcase/about-updates.png" alt="About and updates in LexiRead" width="320">
-</p>
+A download starts only when you choose **Download and install**. LexiRead
+verifies the package checksum and contents, backs up the plugin and vocabulary
+database, and restores the plugin if replacement fails. **Restart now** applies
+the new version. **Restart later** keeps the current version active until you
+restart.
 
-## Data and offline use
+## Data and dictionary sources
 
-- Vocabulary, definitions, lookup history, FSRS state, review history, and
-  settings are stored outside the plugin directory and are preserved during
-  updates.
-- The bundled hint glossary has **37,349 short entries**. Automatic-hint
-  selection uses a separate label index of **32,968 Longman headwords** and
-  **83,294 forms**. It contains no Longman definitions, examples, audio, or
-  images.
-- If a word or gloss is missing or circular, LexiRead shows no hint rather than
-  a definition that only repeats the word's own base form.
-- A hint is shown only when it fits on the page; the layout never truncates it.
-- Physical E Ink contrast, ghosting, touch accuracy, and battery behavior still
-  require device testing. Current verification uses KOReader's desktop runtime.
+Vocabulary, definitions, lookup history, review state and settings are stored
+outside the plugin directory. LexiRead has no account, vocabulary upload,
+telemetry or background polling. Network access is needed when you check for
+or download an update.
+
+The built-in glossary has **37,349 short English entries**. Its provenance,
+attribution and license caveats are documented in
+[HINTS-LICENSE.md](lexiread.koplugin/HINTS-LICENSE.md). The separate automatic
+hint index contains frequency, communication, academic and subject labels,
+not Longman definitions, examples, audio or images. Its distribution terms are
+in [METADATA-PROVENANCE.md](lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md).
 
 ## Documentation
 
@@ -154,8 +158,5 @@ polling.
 
 ## License
 
-LexiRead is licensed under [AGPL-3.0-or-later](LICENSE). The bundled hint
-glossary is documented in [HINTS-LICENSE.md](lexiread.koplugin/HINTS-LICENSE.md).
-The Longman label index is documented separately in
-[METADATA-PROVENANCE.md](lexiread.koplugin/lexiread/reference-licenses/METADATA-PROVENANCE.md);
-it contains labels only and is not covered by the plugin code license.
+LexiRead's Lua source is licensed under [AGPL-3.0-or-later](LICENSE). Bundled
+glossaries and metadata have separate notices in the files linked above.
