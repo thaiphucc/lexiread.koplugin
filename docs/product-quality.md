@@ -116,13 +116,13 @@ Verify and record the build proposed for release. The automated [Check and packa
 
 ### Automatic merge and publication
 
-The repository owner authorizes agents to merge eligible PRs and publish releases automatically once every applicable gate has passed. No additional owner approval is required for an individual merge or publication. This authorization does not waive a failed, missing or outdated gate.
+The repository owner authorizes agents to commit authorized project changes and merge eligible PRs automatically, then prepare and publish a release when every applicable gate passes. No additional owner approval is required for an individual commit, merge, or publication. An explicit instruction to defer or stop takes precedence. This authorization does not waive a failed, missing, skipped, inconclusive, or outdated gate; keep the candidate unmerged or the release unpublished until the missing evidence is obtained.
 
 Use this authority only for same-repository PRs whose changes and checks are authorized for the current task. External PRs and forks remain subject to explicit review. Keep `master` protected with an up-to-date `verify` status check. Enable repository auto-merge for this controlled path, with no required human review or administrator bypass.
 
 #### Candidate identity
 
-- Use the current target branch and the PR head that contains it. The PR must not gain commits after its evidence was collected.
+- Use the current target branch and a PR head that contains it. If the PR gains commits after evidence was collected, rebind only evidence whose relevant inputs remain demonstrably identical; retain its original provenance and obtain the required current-head `verify` status.
 - Bind every local native, UI and screenshot result to a source SHA and a package SHA-256. A merge request without a matching head and current checks is incomplete evidence.
 - Bind the release tag to the exact merged commit. The tag must resolve to that commit in the final `master`, not to a pre-merge checkout or another branch.
 - Publish only after the tag workflow's `headSha` matches that commit and its `verify` and `release` jobs succeed.
@@ -133,7 +133,9 @@ Run the applicable unit, UI-model, native, packaging, initialization and display
 
 The portable GitHub job is only one input to this gate. A missing asset, skipped required check, unavailable independent evaluator, unknown result or newly changed candidate blocks progress. Untested configurations outside the affected scope remain coverage gaps, not evidence that they work.
 
-Record deferred findings without hiding their impact. Keep one evidence record per candidate with the draft release or in the private working handoff until there is a draft. Update the record and rerun affected checks if the candidate changes.
+For a review or test request, reuse the immediately preceding passing check when its evidence covers the requested behavior and still matches the candidate content, test inputs, environment, and relevant dependencies. Report the reused command, result, and candidate identity. Run the smallest applicable check when the evidence does not match; add a new discriminating test only for a real coverage gap, not to duplicate the previous test. An explicit request for a fresh run is not reusable evidence. Independent review remains independent and must cover the final candidate's relevant changes.
+
+Record deferred findings without hiding their impact. Keep one evidence record per candidate with the draft release or in the private working handoff until there is a draft. Update the record and rerun affected checks if the candidate changes. Reuse evidence across different commit IDs only when the relevant source, package, test inputs, environment, and dependencies are demonstrably identical; record how identity was established.
 
 | Evidence | Record |
 | --- | --- |
