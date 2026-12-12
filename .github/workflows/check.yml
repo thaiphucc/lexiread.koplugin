@@ -80,6 +80,44 @@ jobs:
               db.close()
           PY2
 
+  wsd-portable:
+    name: Portable synthetic WSD suites
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.1
+      - name: Execute portable WSD regression suites
+        run: bash tests/wsd_ci_run.sh
+
+  wsd-native-status:
+    name: KOReader-native WSD suites (separate runtime required)
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Report native coverage gap
+        run: |
+          printf 'NOT RUN: portable GitHub-hosted runners have no KOReader LuaJIT/setupkoenv runtime.\n'
+          printf 'NOT RUN: real-book probes also require private books and locked manifests.\n'
+          printf 'NOT RUN: wsd_score_v2.py skips native batch/native parity without LEXIREAD_KOREADER_RUNTIME.\n'
+          printf 'Native v2 suites not counted as portable: wsd_page_v2.lua, wsd_native_render_v2.lua, wsd_capture_v2.lua.\n'
+          printf 'Run these separately on the configured native test host:\n'
+          printf '  python3 tests/wsd_score_native.py (requires LEXIREAD_KOREADER_RUNTIME)\n'
+          printf '  bash tools/lesk/run_native.sh baseline <origin|philosophy> <book.epub>\n'
+          printf '  bash tools/lesk/run_native.sh observe <origin|philosophy> <book.epub>\n'
+          printf '  bash tools/lesk/run_native.sh stress <origin|philosophy> <book.epub>\n'
+          printf '  bash tools/wsd/run_native_benchmark_v2.sh <new-output-directory>\n'
+          printf '  bash tools/wsd/run_capture_v2.sh --config <study-config.json> <capture-name> <book>...\n'
+          printf '  bash tools/wsd/run_native_render_v2.sh <new-output-directory> (synthetic EPUB)\n'
+
   release:
     if: github.ref_type == 'tag'
     needs: verify

@@ -3,19 +3,12 @@ local Tokens = require("lexiread/wsd/tokens")
 
 local Lesk = {}
 
-local function tokens(text)
-    local result = {}
-    for first, raw, last in text:gmatch("()([A-Za-z]+['’]?[A-Za-z]*)()") do
-        result[#result + 1] = { text = raw, first = first, last = last - 1 }
-    end
-    return result
-end
 
-local function fallback(status, scores, context_count, text, truncated)
+local function fallback(status, scores, context_count, text, truncated, unsupported)
     return {
         status = status, fallback_reason = status, scores = scores,
         context_tokens = context_count, window_text = text, window_bytes = #text,
-        truncated = truncated or false,
+        truncated = truncated or false, unsupported_tokens = unsupported,
     }
 end
 
@@ -62,7 +55,7 @@ function Lesk.prepare(text, target_byte, config)
     config = config or {}
     local window, relative_byte, truncated = boundedText(text, target_byte, config.max_bytes or 512)
     if not window then return fallback("no_context", {}, 0, "", true) end
-    local all = tokens(window)
+    local all, unsupported = Tokens.scan(window)
     local target_index
     for index, token in ipairs(all) do
         if relative_byte >= token.first and relative_byte <= token.last then
@@ -70,17 +63,21 @@ function Lesk.prepare(text, target_byte, config)
             break
         end
     end
-    if not target_index then return fallback("no_context", {}, 0, window, truncated) end
+    if not target_index then
+        local result = fallback("no_context", {}, 0, window, truncated)
+        result.unsupported_tokens = unsupported
+        return result
+    end
     return {
         status = "ready", tokens = all, target_index = target_index,
-        window_text = window, window_bytes = #window, truncated = truncated,
+        window_text = window, window_bytes = #window, truncated = truncated, unsupported_tokens = unsupported,
     }
 end
 
 function Lesk.select_prepared(entry, prepared, config)
     if prepared.status ~= "ready" then return prepared end
     if type(entry) ~= "table" or type(entry.senses) ~= "table" or #entry.senses == 0 then
-        return fallback("no_senses", {}, 0, prepared.window_text, prepared.truncated)
+        return fallback("no_senses", {}, 0, prepared.window_text, prepared.truncated, prepared.unsupported_tokens)
     end
     config = config or {}
     local window, truncated = prepared.window_text, prepared.truncated
@@ -110,15 +107,15 @@ function Lesk.select_prepared(entry, prepared, config)
     local margin = config.min_margin or 1
     local second_score = second and second.score or 0
     if best.score < minimum then
-        return fallback("weak_signal", scores, context_count, window, truncated)
+        return fallback("weak_signal", scores, context_count, window, truncated, prepared.unsupported_tokens)
     end
     if best.score - second_score < margin then
-        return fallback("tie", scores, context_count, window, truncated)
+        return fallback("tie", scores, context_count, window, truncated, prepared.unsupported_tokens)
     end
     return {
         status = "selected", sense_id = best.sense.id, gloss = best.sense.gloss,
         scores = scores, context_tokens = context_count, window_text = window,
-        window_bytes = #window, truncated = truncated,
+        window_bytes = #window, truncated = truncated, unsupported_tokens = prepared.unsupported_tokens,
     }
 end
 

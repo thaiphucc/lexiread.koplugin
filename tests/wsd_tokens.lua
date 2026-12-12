@@ -13,6 +13,33 @@ local function curlyApostrophePreservesContextAndTargetByte()
 end
 curlyApostrophePreservesContextAndTargetByte()
 
+local function invariantNounDoesNotCollideWithTarget()
+    local text = "new local news"
+    local content = Tokens.content(Lesk.prepare(text, 1), "new", {})
+    assert(content.unique.news, "news remains a distinct contextual cue from new")
+    local reverse = Tokens.content(Lesk.prepare("news local new", 1), "news", {})
+    assert(reverse.unique.new, "new remains a distinct contextual cue from news")
+end
+invariantNounDoesNotCollideWithTarget()
+
+local function ordinaryPluralFormsStillMatch()
+    assert(Tokens.normal("shows") == Tokens.normal("show"), "shows matches show")
+    assert(Tokens.normal("skis") == Tokens.normal("ski"), "skis matches ski")
+    assert(Tokens.normal("menus") == Tokens.normal("menu"), "menus matches menu")
+end
+ordinaryPluralFormsStillMatch()
+
+local function unicodeTokensKeepWholeCuesAndBytePositions()
+    local text = "bank naïve café river’s"
+    local content = Tokens.content(Lesk.prepare(text, 1), "bank", {})
+    assert(content.unique["naïve"] and content.unique["café"], "accented cues remain whole")
+    assert(not content.unique.na and not content.unique.caf, "accented cues do not create ASCII fragments")
+    assert(content.tokens[2].first == 6 and content.tokens[2].last == 11, "naïve byte span")
+    assert(content.tokens[3].first == 13 and content.tokens[3].last == 17, "café byte span")
+    assert(content.unique.river, "curly possessive remains a single cue")
+end
+unicodeTokensKeepWholeCuesAndBytePositions()
+
 local function context() return Tokens.content({
     status = "ready",
     tokens = {

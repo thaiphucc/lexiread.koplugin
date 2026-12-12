@@ -25,4 +25,17 @@ local left = Cosine.score({ status = "ready", counts = ordered, context_tokens =
 local right = Cosine.score({ status = "ready", counts = reversed, context_tokens = 4 }, entry, mixed_weights)
 assert(left.scores.one == right.scores.one, "query norm must not depend on insertion order")
 assert(math.abs(scaled.scores.both - 1) < 1e-10, "uniform query scaling must not change cosine")
+local Tokens = require("lexiread/wsd/tokens")
+local Lesk = require("lexiread/lesk")
+local accented = { senses = {
+    { id = "whole", gloss = "whole", signature = { "naïve", "café", "O'Connor" } },
+    { id = "fragment", gloss = "fragment", signature = { "na", "caf", "Connor" } },
+} }
+for _, quote in ipairs({ "'", "’" }) do
+    local text = "bank naïve café O" .. quote .. "Connor" .. quote .. "s"
+    local content = Tokens.content(Lesk.prepare(text, 1), "bank", {})
+    local scored = Cosine.score(content, accented, weights)
+    assert(math.abs(scored.scores.whole - 1) < 1e-10 and scored.scores.fragment == 0,
+        "comparative scorer uses whole cues including the apostrophe cue")
+end
 print("WSD cosine tests passed")

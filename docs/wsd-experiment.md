@@ -37,6 +37,14 @@ Cosine có 13 lần chọn đúng trong 18 lần thay và tăng ròng tám ca đ
 - Phép stress giữ 12 context dài sau GC đo thêm khoảng 612 KiB cho Weighted và 631 KiB cho cosine, vượt ngân sách 512 KiB; kết quả bao gồm input của harness và chưa tách được chi phí sản phẩm. Chưa đo trên e-reader vật lý, nên không kết luận đạt mục tiêu 2 ms/trang.
 - Scorer cosine dùng để chấm final có thứ tự cộng phụ thuộc bảng Lua. Nhánh thử nghiệm có bản sửa sau final, nhưng chưa chấm lại final bằng bản sửa; tác động lên kết quả đã lưu chưa được đo.
 
+## Hạ tầng đánh giá tiếp theo
+
+Nhánh thử nghiệm có pipeline v2 để lấy mẫu các hint đã được vẽ, gán nhãn mù cho từng gloss và so sánh mặc định, fallback theo độ tin cậy và điểm cao nhất trên cùng các occurrence. Các kiểm thử hiện dùng dữ liệu tổng hợp; chưa có kết quả accuracy mới hoặc dataset vài nghìn từ. Không dùng lại final cũ làm holdout độc lập.
+
+Trên KOReader desktop x86-64 với EPUB tổng hợp 430 × 620, probe quan sát 15 hint được vẽ, trích ngữ cảnh cho 12 hint và bỏ qua ba hint vượt giới hạn. Một gloss dài 156 byte không được đặt; hint lân cận vẫn hiện và các hint ban đầu được khôi phục. Đây là quan sát placement, chưa kiểm chứng dispatcher tự fallback hay hiệu năng A/B. Chưa có kết quả mô phỏng ARM đã kiểm chứng hoặc đo trên PPW5/Kobo thật.
+
+Việc thu thập khoảng 3.000 occurrence và mở rộng đến vài nghìn lemma còn phụ thuộc phê duyệt nguồn, quyền sử dụng, chi phí và xác minh model/provider. Nhãn do AI tạo hoặc rà soát không thay thế kiểm chứng độc lập bởi con người.
+
 ## Tiếp tục sau
 
 Mã scorer và cấu hình final được khóa tại commit `b69a06a691e756f5f2e0ec2a4fccf54375bbc481`. Các kết quả trên tương ứng commit này, không phải các sửa đổi sau đó. Tham khảo `docs/auto-hints.md` để phân biệt bài toán chọn từ với bài toán chọn nghĩa.

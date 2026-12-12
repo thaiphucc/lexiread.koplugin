@@ -8,7 +8,15 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-TOKEN_RE = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)?")
+# Unsupported letters adjacent to a Latin word invalidate that whole word.
+# Unicode general punctuation and NBSP are boundaries, as in the Lua scanner.
+_LETTER = r"A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u0300-\u036f"
+_ADJACENT = r"A-Za-z\u0080-\u009f\u00a1-\u00aa\u00ac-\u00ba\u00bc-\u1fff\u2060\u2070-\U0010ffff"
+TOKEN_RE = re.compile(
+    rf"(?<![{_ADJACENT}])(?<![{_ADJACENT}]['’])[{_LETTER}]+(?:['’][{_LETTER}]+)*"
+    rf"(?![{_ADJACENT}]|['’][{_ADJACENT}])"
+)
+ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 EXPECTED_WORDNET_SHA256 = "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"
 
 
@@ -85,7 +93,7 @@ def signature(sense, synset, synonyms, stopwords):
     seen = set()
     for source in sources:
         for match in TOKEN_RE.finditer(source):
-            token = match.group(0).lower().replace("’", "'").strip("'")
+            token = match.group(0).translate(ASCII_LOWER).replace("’", "'").strip("'")
             if not token or token in stopwords or token in seen:
                 continue
             seen.add(token)

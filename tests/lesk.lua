@@ -122,6 +122,45 @@ local function runtimeSenseInventoryUsesCanonicalEntries()
     assert(entry and entry.senses and #entry.senses == 2, "canonical sense adapter")
 end
 
+local function wholeAccentedCuesScoreWithoutAsciiFragments()
+    local entry = { key = "bank", senses = {
+        sense("whole", { "naïve", "café" }),
+        sense("fragments", { "na", "caf" }),
+    } }
+    local result = Lesk.select(entry, "bank naïve café", 1)
+    assert(result.sense_id == "whole", result.sense_id)
+    assert(result.scores.whole == 2 and result.scores.fragments == 0, "only whole cues score")
+    assert(Lesk.prepare("Élan naïve café", 1).status == "ready", "accent-initial target is found")
+end
+
+local function unsupportedUnicodeDoesNotProducePartialCues()
+    local entry = { key = "bank", senses = { sense("fragments", { "café", "money" }) } }
+    local result = Lesk.select(entry, "bank caféЖmoney", 1)
+    assert(result.scores.fragments == 0, "unsupported adjoining script cannot create fragments")
+    assert(result.unsupported_tokens == 1, "unsupported context token is counted")
+    local joiner = Lesk.select(entry, "bank café⁠money", 1)
+    assert(joiner.scores.fragments == 0 and joiner.unsupported_tokens == 1, "word joiner cannot create cues")
+    local invalid = Lesk.select(entry, "bank café'" .. string.char(255) .. "money", 1)
+    assert(invalid.scores.fragments == 0 and invalid.unsupported_tokens == 1, "invalid UTF-8 cannot create cues")
+end
+wholeAccentedCuesScoreWithoutAsciiFragments()
+unsupportedUnicodeDoesNotProducePartialCues()
+
+local function typographicQuotesPreserveTargetAndInvariantCues()
+    local entry = { key = "bank", senses = {
+        sense("species", { "species", "series" }),
+        sense("other", { "money" }),
+    } }
+    local text = "“bank” species series"
+    local guillemets = "«bank» species series"
+    assert(Lesk.prepare(guillemets, occurrence(guillemets, "bank")).status == "ready", "guillemets are boundaries")
+    local result = Lesk.select(entry, text, occurrence(text, "bank"))
+    assert(result.scores.species == 2 and result.scores.other == 0, "whole invariant words score")
+    local missing = Lesk.prepare("bankЖ", 1)
+    assert(missing.status == "no_context" and missing.unsupported_tokens == 1, "unsupported target is reported")
+end
+typographicQuotesPreserveTargetAndInvariantCues()
+
 selectClearWinner()
 runtimeSenseInventoryUsesCanonicalEntries()
 tiedScoresKeepBaseline()
