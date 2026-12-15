@@ -1,5 +1,6 @@
 local Words = require("lexiread/words")
 local HintQuality = require("lexiread/hint_quality")
+local Wsd = require("lexiread/wsd")
 local util = require("util")
 
 local Definitions = {}
@@ -270,6 +271,52 @@ function Definitions.find(results, source, word)
     if #entries == 0 then return end
     local full_definition = table.concat(entries, "\n\n")
     return definition or shorten(full_definition, 1600), hint, full_definition
+end
+
+-- Return valid gloss candidates with stable source/entry/line identities.
+-- This mirrors find() headword ranking but does not change its selection.
+function Definitions.senses(results, source, word)
+    local matching = {}
+    for index, result in ipairs(results or {}) do
+        if result.dict == source and not result.no_result and type(result.definition) == "string" then
+            local score = headwordScore(result.word, word)
+            if score > 0 then
+                matching[#matching + 1] = { result = result, score = score, index = index }
+            end
+        end
+    end
+    table.sort(matching, function(a, b)
+        if a.score ~= b.score then return a.score > b.score end
+        return a.index < b.index
+    end)
+    local candidates, seen = {}, {}
+    if #matching == 0 then return candidates end
+    local top = matching[1].score
+    for _, item in ipairs(matching) do
+        if item.score ~= top then break end
+        local entry = fullEntry(item.result.definition)
+        if not seen[entry] then
+            seen[entry] = true
+            local line_index = 0
+            for _, line in ipairs(linesFor(entry, word)) do
+                line_index = line_index + 1
+                local text = validDefinition(gloss(line, word), word)
+                if text then
+                    candidates[#candidates + 1] = {
+                        id = tostring(source) .. ":" .. tostring(item.index) .. ":" .. tostring(line_index),
+                        text = text,
+                    }
+                end
+            end
+        end
+    end
+    return candidates
+end
+
+function Definitions.selectSense(results, source, word, context)
+    if type(context) ~= "string" or context == "" then return nil end
+    local candidates = Definitions.senses(results, source, word)
+    return Wsd.choose(candidates, context, word)
 end
 
 return Definitions

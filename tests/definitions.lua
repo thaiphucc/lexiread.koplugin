@@ -138,6 +138,33 @@ assert(not find({ { dict = "English", definition = "A thing." } }, "English", "w
     "a result without a headword must not be cached")
 assert(not find({ { dict = "English", word = "word", no_result = true, definition = "A thing." } }, "English", "word"))
 assert(not find({ { dict = "English", word = "worth", definition = "A thing of value." } }, "English", "word"))
+do
+    local rows = {{
+        dict = "WordNet Test", word = "bank",
+        definition = '\nbank\n    n 1: sloping land (especially the slope beside a body of water);\n'
+            .. '         "they pulled the canoe up on the bank"; "he sat on the bank\n'
+            .. '         of the river and watched the currents"\n'
+            .. '    2: a financial institution that accepts deposits\n'
+            .. '       [syn: {depository financial institution}, {bank}]\n',
+    }}
+    local senses = Definitions.senses(rows, "WordNet Test", "bank")
+    assert(#senses >= 2, "Two numbered senses must produce candidates")
+    assert(senses[1].id ~= senses[2].id, "Sense candidate ids must be distinct")
+    assert(senses[1].id:match("^WordNet Test:1:%d+$"), senses[1].id)
+    assert(senses[1].text:find("sloping land", 1, true), senses[1].text)
+    assert(senses[2].text:find("financial institution", 1, true), senses[2].text)
+    local land = assert(Definitions.selectSense(rows, "WordNet Test", "bank",
+        "The canoe rested on the bank beside the water."))
+    assert(land.id == senses[1].id and land.text:find("sloping land", 1, true))
+    local finance = assert(Definitions.selectSense(rows, "WordNet Test", "bank",
+        "The financial institution approved the loan."))
+    assert(finance.id == senses[2].id and finance.text:find("financial institution", 1, true))
+    assert(Definitions.selectSense(rows, "WordNet Test", "bank", "") == nil)
+    assert(Definitions.selectSense(rows, "WordNet Test", "bank", "The bank was there.") == nil)
+    assert(Definitions.find(rows, "WordNet Test", "bank") ~= nil,
+        "Adding sense extraction must not change find()")
+end
+
 assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = "argument..." } }, "Shorter Oxford", "argument"),
     "A repeated headword must not become a Word Wise hint")
 assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = "argument" } }, "Shorter Oxford", "argument"),

@@ -1,0 +1,41 @@
+local Wsd = require("lexiread/wsd")
+
+local senses = {
+    { id = "wordnet:1:1", text = "a financial institution that accepts deposits" },
+    { id = "wordnet:1:2", text = "sloping land beside a body of water" },
+}
+
+local land = assert(Wsd.choose(senses, "They sat on the bank beside the water.", "bank"))
+assert(land.id == "wordnet:1:2", "Water context must choose the land sense")
+assert(land.score == 1 and land.matched[1] == "water", "Overlap evidence must be visible")
+assert(land.index == 2)
+
+local finance = assert(Wsd.choose(senses, "The financial institution approved the loan.", "bank"))
+assert(finance.id == "wordnet:1:1", "Institution context must choose the financial sense")
+assert(finance.score == 2, "Both financial and institution should match")
+
+assert(Wsd.choose(senses, "", "bank") == nil, "Empty context must fall back")
+assert(Wsd.choose(senses, "The bank was there.", "bank") == nil,
+    "The headword and stopwords alone must not supply sense evidence")
+assert(Wsd.choose(senses, "The bank was there.", nil) == nil,
+    "No evidence must fall back even without a headword filter")
+
+local tied = {
+    { id = "a", text = "river bank" },
+    { id = "b", text = "river side" },
+}
+assert(Wsd.choose(tied, "river", "bank") == nil, "A tied score must not guess")
+
+local plural = assert(Wsd.choose({ { id = "x", text = "a deposit of money" } },
+    "The deposits were counted.", "bank"))
+assert(plural.id == "x" and plural.matched[1] == "deposit",
+    "Plain plural normalization must match a gloss token")
+
+local ranked = Wsd.rank({ "a / b", { id = "m:1:1", text = "the river" } }, "river", "bank")
+assert(#ranked == 2, "Delimiter text must remain one candidate")
+assert(ranked[1].id == "m:1:1" and ranked[1].score == 1)
+assert(ranked[2].id == nil and ranked[2].score == 0)
+assert(Wsd.choose({ "a reason for a claim / a disagreement" }, "claim", "argument").score == 1,
+    "Slash text is scored as one candidate, not split into senses")
+
+print("WSD tests passed")

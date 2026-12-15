@@ -29,6 +29,7 @@ Package.REQUIRED = {
     "lexiread.koplugin/lexiread/compat.lua",
     "lexiread.koplugin/lexiread/context.lua",
     "lexiread.koplugin/lexiread/definitions.lua",
+    "lexiread.koplugin/lexiread/wsd.lua",
     "lexiread.koplugin/lexiread/fsrs.lua",
     "lexiread.koplugin/lexiread/help.lua",
     "lexiread.koplugin/lexiread/history.lua",
