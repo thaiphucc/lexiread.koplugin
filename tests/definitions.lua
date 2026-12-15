@@ -160,6 +160,9 @@ do
         "The financial institution approved the loan."))
     assert(finance.id == senses[2].id and finance.text:find("financial institution", 1, true))
     assert(Definitions.selectSense(rows, "WordNet Test", "bank", "") == nil)
+    assert(Definitions.selectSense(rows, "WordNet Test", "bank",
+        "They sat on the bank beside the river.") == nil,
+        "Quoted examples are not scored in this Lesk slice")
     assert(Definitions.selectSense(rows, "WordNet Test", "bank", "The bank was there.") == nil)
     assert(Definitions.find(rows, "WordNet Test", "bank") ~= nil,
         "Adding sense extraction must not change find()")

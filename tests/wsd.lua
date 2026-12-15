@@ -15,6 +15,8 @@ assert(finance.id == "wordnet:1:1", "Institution context must choose the financi
 assert(finance.score == 2, "Both financial and institution should match")
 
 assert(Wsd.choose(senses, "", "bank") == nil, "Empty context must fall back")
+assert(Wsd.choose(senses, "They sat on the bank beside the river.", "bank") == nil,
+    "River context has no shared gloss token; Lesk slice must fall back")
 assert(Wsd.choose(senses, "The bank was there.", "bank") == nil,
     "The headword and stopwords alone must not supply sense evidence")
 assert(Wsd.choose(senses, "The bank was there.", nil) == nil,
