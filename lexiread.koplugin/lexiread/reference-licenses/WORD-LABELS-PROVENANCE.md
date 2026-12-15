@@ -57,6 +57,29 @@ source tree. A distributor that cannot accept those terms must remove the
 labels DB; automatic hints then stay off while manual hints, StarDict, and
 Review continue to work.
 
+## Hint-selection experiment artifacts
+
+The experimental word-hint selection work adds separate local artifacts under
+`.lexiread-local/word-hint/`: captured sentences, reader annotations, per-word
+scores, and backups. They are local working data, not part of the plugin
+source or release ZIP. The Project Gutenberg EPUBs used for local sampling are
+subject to their own terms at the point of use and are never redistributed.
+
+The current authorization to distribute the labels DB does not automatically
+extend to every new artifact. Before any shared preset or experimental build is
+distributed:
+
+- the artifact must contain only code, synthetic fixtures, aggregate reports,
+  and versioned model coefficients with no word, sentence, book passage, or
+  reader identifier;
+- aggregate reports must disclose that labels came from one reader when that
+  is the case and must keep the retained-hint and uncertainty limits visible;
+- the distributor must record that the coefficients and any new derived fields
+  do not relicense the NC-SA source data and that recipients remain bound by
+  the source terms;
+- model coefficients must be reviewed against this provenance file and the
+  terms in `docs/auto-hints.md` before inclusion in a package.
+
 ## Derived policy
 
 Bands are editorial reading-aid thresholds, not CEFR claims. L2 accuracy is a

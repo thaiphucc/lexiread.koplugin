@@ -25,6 +25,8 @@ jobs:
           lua5.1 tests/quality/context_anchored.lua "$PWD"
           lua5.1 -e 'package.path = "./lexiread.koplugin/?.lua;" .. package.path' tests/auto_hints.lua
           TZ=America/New_York lua5.1 -e 'package.path = "./lexiread.koplugin/?.lua;" .. package.path' tests/schedule.lua
+          lua5.1 -e 'package.path = "./lexiread.koplugin/?.lua;" .. package.path' tests/hint_selection_model.lua
+          python3 -m unittest discover -s tests -p 'test_hint_selection*.py' -v
       - name: Check harness syntax and storage isolation
         run: |
           bash -n tests/harness.sh
@@ -32,7 +34,7 @@ jobs:
           bash -n tests/quality/run.sh
           bash -n tests/quality/harness_storage.sh
           bash tests/quality/harness_storage.sh
-          python3 -m py_compile tools/*.py tests/*.py
+          python3 -m py_compile tools/*.py tools/hint_selection/*.py tests/*.py
       - name: Verify the installable ZIP
         run: |
           python3 -m unittest discover -s tests -p 'test_package_runtime_inventory.py' -v

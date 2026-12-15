@@ -21,6 +21,7 @@ Package.REQUIRED = {
     "lexiread.koplugin/lexiread/word_labels.lua",
     "lexiread.koplugin/lexiread/words.lua",
     "lexiread.koplugin/lexiread/auto_hints.lua",
+    "lexiread.koplugin/lexiread/hint_selection.lua",
     "lexiread.koplugin/lexiread/richtext.lua",
     -- Compatibility floor for future archives inspected by this updater.
     -- Release checks keep this floor aligned with the current source tree.

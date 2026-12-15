@@ -1065,3 +1065,39 @@ do
     assert(calls == cold_calls, "A warm page cache must not resolve labels again")
     assert(doc.scans == cold_scans, "A warm page cache must not scan page words again")
 end
+
+
+do
+    -- A model score reorders automatic candidates; equal scores keep the old
+    -- band, specialist, and token order.
+    local function renderOrder(records)
+        local overlay, doc = denseFixture(2)
+        overlay:configure(true, nil, {}, "above", {
+            lookup = function(key) return records[key] end,
+            disabled = {},
+            line_density = 2,
+            hint = function(surface) return "hint " .. surface end,
+        })
+        local buffer = makeBuffer(190, 40 + 2 * 72 + 160)
+        overlay:paintTo(buffer, 0, 0)
+        local order = {}
+        for _, item in ipairs(overlay.rendered or {}) do
+            if item.auto then order[#order + 1] = item.word.key end
+        end
+        return order
+    end
+    local higher = {
+        w1 = { canonical = "w1", band = 4, specialist = 0, score = 0.95 },
+        w2 = { canonical = "w2", band = 6, specialist = 0, score = 0.20 },
+    }
+    local order = renderOrder(higher)
+    assert(#order == 2 and order[1] == "w1" and order[2] == "w2",
+        "A higher model score must rank before the old band order")
+    local tied = {
+        w1 = { canonical = "w1", band = 4, specialist = 0, score = 0.50 },
+        w2 = { canonical = "w2", band = 6, specialist = 0, score = 0.50 },
+    }
+    order = renderOrder(tied)
+    assert(#order == 2 and order[1] == "w2" and order[2] == "w1",
+        "Equal model scores must keep the old band order")
+end

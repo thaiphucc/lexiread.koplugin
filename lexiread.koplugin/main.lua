@@ -17,6 +17,7 @@ local Compat = require("lexiread/compat")
 local Definitions = require("lexiread/definitions")
 local History = require("lexiread/history")
 local Hints = require("lexiread/hints")
+local HintSelection = require("lexiread/hint_selection")
 local Hub = require("lexiread/hub")
 local Library = require("lexiread/library")
 local Lookup = require("lexiread/lookup")
@@ -527,13 +528,34 @@ function LexiRead:autoHintSettings()
     end
     local density_index = valid_option_index("auto_line_density",
         self:setting("auto_line_density")) or 2
+    local selection_index = valid_option_index("auto_hint_selection",
+        self:setting("auto_hint_selection")) or 1
     return {
         min_band = Navigation.option("auto_hint_min_band", min_band_index).value,
         include_specialist = self:setting("auto_hint_include_specialist", 1) == 1 and 1 or 0,
         line_density = Navigation.option("auto_line_density", density_index).value,
         min_band_index = min_band_index,
         line_density_index = density_index,
+        selection_index = selection_index,
+        selection = Navigation.option("auto_hint_selection", selection_index).value,
     }
+end
+
+function LexiRead:hintProfilePath(kind)
+    if self.hint_profile_paths and self.hint_profile_paths[kind] then
+        return self.hint_profile_paths[kind]
+    end
+    return HintSelection.profilePath(kind, self.plugin_root, self.settings_dir)
+end
+
+function LexiRead:reportHintProfileError(err)
+    logger.warn("LexiRead hint selection profile:", err)
+    self.hint_profile_error = err
+    if self.notified_hint_profile_error ~= err then
+        self.notified_hint_profile_error = err
+        self:notify(T(_("Hint selection profile could not be used: %1. Using the standard rules."),
+            tostring(err)), 5)
+    end
 end
 
 function LexiRead:reviewSettings()
@@ -572,6 +594,17 @@ function LexiRead:buildAutoHints()
         return
     end
     local settings = self:autoHintSettings()
+    local profile
+    self.hint_profile_error = nil
+    if settings.selection == "experimental" or settings.selection == "custom" then
+        local loaded, err = HintSelection.loadFile(self:hintProfilePath(settings.selection))
+        if loaded then
+            profile = loaded
+            self.hint_profile_path = self:hintProfilePath(settings.selection)
+        else
+            self:reportHintProfileError(err or "invalid profile")
+        end
+    end
     local disabled = {}
     for _, row in ipairs(self:database():query(
         "SELECT key FROM words WHERE status <> 'tracked';")) do
@@ -588,11 +621,22 @@ function LexiRead:buildAutoHints()
         local row, err = labels:lookup(normalized)
         if err then return nil end
         local record
+        -- AutoHints.classify and the known/hidden/case/missing-label filters
+        -- above are mandatory in every mode. A profile may only filter or
+        -- rank the surviving rows.
         if row and AutoHints.classify(row, settings) then
-            record = {
-                key = normalized, canonical = row.canonical,
-                band = row.band, specialist = row.specialist,
-            }
+            local selected = true
+            local score
+            if profile then
+                score, selected = HintSelection.decide(row, profile)
+            end
+            if selected then
+                record = {
+                    key = normalized, canonical = row.canonical,
+                    band = row.band, specialist = row.specialist,
+                    score = score,
+                }
+            end
         end
         resolved[normalized] = record or false
         return record
@@ -784,6 +828,10 @@ end
 function LexiRead:changeSetting(key, value)
     self:run(function()
         self:database():setSetting(key, value)
+        if key == "auto_hint_selection" then
+            self.hint_profile_error = nil
+            self.notified_hint_profile_error = nil
+        end
         self:refreshOverlay(true)
         if key == "lookup_threshold" or key == "hint_dictionary" or key == "review_dictionary" then
             self:cancelDefinitionJob()
@@ -983,6 +1031,7 @@ function LexiRead:menuState()
         auto_hint_min_band = auto.min_band_index,
         auto_hint_include_specialist = auto.include_specialist,
         auto_line_density = auto.line_density_index,
+        auto_hint_selection = auto.selection_index,
         word_labels_available = self:wordLabelsAvailable(),
         history_imported = self:setting("history_imported", 0) == 1,
     }
@@ -1008,6 +1057,7 @@ function LexiRead:wordwiseSettingsState()
         auto_hint_min_band = auto.min_band_index,
         auto_hint_include_specialist = auto.include_specialist,
         auto_line_density = auto.line_density_index,
+        auto_hint_selection = auto.selection_index,
         word_labels_available = self:wordLabelsAvailable(),
     }
 end

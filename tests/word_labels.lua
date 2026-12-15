@@ -22,19 +22,19 @@ local ok, err = pcall(function()
             band_basis TEXT NOT NULL, specialist INTEGER NOT NULL);
         CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         INSERT INTO meta VALUES('schema','1'),('version','1');
-        INSERT INTO entries(word,band,band_basis,specialist) VALUES
-            ('insulate',5,'l2',0), ('stoichiometry',6,'zipf',1),
-            ('paparazzo',6,'zipf',1), ('shared',2,'l2',0),
-            ('canonical_target',6,'zipf',1), ('fractional',5.5,'l2',0);
-        INSERT INTO forms(surface,word,band,band_basis,specialist) VALUES
-            ('insulate','insulate',5,'l2',0),
-            ('insulated','insulate',5,'l2',0),
-            ('stoichiometry','stoichiometry',6,'zipf',1),
-            ('paparazzo','paparazzo',6,'zipf',1),
-            ('paparazzi','paparazzo',3,'l2',0),
-            ('shared','canonical_target',6,'zipf',1),
-            ('canonical_target','canonical_target',6,'zipf',1),
-            ('fractionals','fractional',3.5,'l2',0);
+        INSERT INTO entries(word,cefr,zipf_x100,l2_accuracy,l2_nobs,band,band_basis,specialist) VALUES
+            ('insulate',4,350,0.87,200,5,'l2',0), ('stoichiometry',NULL,200,NULL,NULL,6,'zipf',1),
+            ('paparazzo',NULL,250,NULL,NULL,6,'zipf',1), ('shared',3,400,0.95,300,2,'l2',0),
+            ('canonical_target',NULL,220,NULL,NULL,6,'zipf',1), ('fractional',NULL,NULL,NULL,NULL,5.5,'l2',0);
+        INSERT INTO forms(surface,word,zipf_x100,l2_accuracy,l2_nobs,band,band_basis,specialist) VALUES
+            ('insulate','insulate',350,0.87,200,5,'l2',0),
+            ('insulated','insulate',340,0.84,210,5,'l2',0),
+            ('stoichiometry','stoichiometry',200,NULL,NULL,6,'zipf',1),
+            ('paparazzo','paparazzo',250,NULL,NULL,6,'zipf',1),
+            ('paparazzi','paparazzo',260,NULL,NULL,3,'l2',0),
+            ('shared','canonical_target',400,NULL,NULL,6,'zipf',1),
+            ('canonical_target','canonical_target',220,NULL,NULL,6,'zipf',1),
+            ('fractionals','fractional',NULL,NULL,NULL,3.5,'l2',0);
     ]])
 end)
 assert(ok, err)
@@ -49,11 +49,19 @@ getmetatable(labels).__index.query = function(self, kind, key)
 end
 local exact = assert(labels:lookup("INSULATE"))
 assert(exact.canonical == "insulate" and exact.band == 5 and exact.specialist == 0)
+assert(exact.cefr == 4 and exact.zipf_x100 == 350 and exact.l2_accuracy == 0.87 and exact.l2_nobs == 200,
+    "Exact lookup must expose model evidence fields")
+assert(exact.form_zipf_x100 == nil and exact.form_l2_accuracy == nil,
+    "Exact entry has no separate form evidence")
 assert(query_count == 1, "A cold exact lookup must use one SQL point query")
 assert(labels:lookup("INSULATE").canonical == "insulate")
 assert(query_count == 1, "A warm exact lookup must not query SQL")
 local alias = assert(labels:lookup("insulated"))
 assert(alias.canonical == "insulate" and alias.band == 5)
+assert(alias.cefr == 4 and alias.zipf_x100 == 340 and alias.l2_accuracy == 0.84
+    and alias.l2_nobs == 210 and alias.form_zipf_x100 == 340
+    and alias.form_l2_accuracy == 0.84 and alias.form_l2_nobs == 210,
+    "Alias lookup must keep effective and form-specific evidence")
 assert(query_count == 2, "A cold alias lookup must use one SQL point query")
 assert(labels:lookup("insulated").canonical == "insulate")
 assert(query_count == 2, "A warm alias lookup must not query SQL")

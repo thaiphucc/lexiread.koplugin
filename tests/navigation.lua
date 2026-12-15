@@ -62,6 +62,7 @@ local auto_state = {
     overlay_enabled = 1, overlay_hints = 1, overlay_underline = 1,
     hint_position = 1, threshold = 3, mark_style = 1, reopen_known = 1,
     auto_hints = 1, auto_hint_min_band = 5, word_labels_available = true,
+    auto_hint_selection = 1,
 }
 local auto = byId(Navigation.root(auto_state)[5].children, "auto")
 assert(auto and auto.mandatory == "Advanced", "Automatic hints need a visible difficulty setting")
@@ -70,6 +71,19 @@ assert(byId(auto.children, "auto_hint_min_band").text == "Word difficulty")
 assert(byId(auto.children, "auto_hint_min_band").mandatory == "Advanced")
 assert(byId(auto.children, "auto_hint_include_specialist").checked == true)
 assert(byId(auto.children, "auto_line_density").mandatory == "2 hints per line")
+local selection_row = byId(auto.children, "auto_hint_selection")
+assert(selection_row and selection_row.text == "Word selection", "Word selection row must be native")
+assert(selection_row.mandatory == "Off", "Off is the default and disables only the model")
+assert(selection_row.help_text and selection_row.help_text:find("profile", 1, true),
+    "Word selection must expose long-press help")
+assert(Navigation.option("auto_hint_selection", 1).label == "Off")
+assert(Navigation.option("auto_hint_selection", 2).label == "Experimental profile")
+assert(Navigation.option("auto_hint_selection", 3).label == "Custom profile")
+assert(Navigation.option("auto_hint_selection", nil).label == "Off")
+assert(Navigation.option("auto_hint_selection", 2).value == "experimental")
+assert(Navigation.option("auto_hint_selection", 3).value == "custom")
+assert(not Navigation.wordwise_enabled({ dictionary = "en-en", word_labels_available = false, overlay_hints = 1 }, "auto_hint_selection"),
+    "Missing labels disable the profile row like other automatic controls")
 local appearance = byId(definitions.children, "hint_appearance")
 assert(byId(appearance.children, "hint_font") and Navigation.option("hint_font", 3).value == "smallinfont")
 assert(byId(appearance.children, "hint_font_size") and Navigation.option("hint_font_size", 4).value == 20)
@@ -184,6 +198,7 @@ assert(byId(auto_off[5].children, "auto").mandatory == "Off")
 assert(Navigation.wordwise_group_state({
     overlay_enabled = 1, overlay_hints = 1, dictionary = "en-en",
     auto_hints = 1, auto_hint_min_band = 5, word_labels_available = true,
+    auto_hint_selection = 1,
 }, "auto") == "Advanced")
 
 local row = Navigation.library_row({ label = "conundrum", lookup_count = 10, status = "known" })

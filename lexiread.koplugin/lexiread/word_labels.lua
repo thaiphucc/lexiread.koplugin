@@ -6,10 +6,16 @@ WordLabels.SCHEMA_VERSION = 1
 local MAX_CACHE = 2048
 
 local LOOKUP_SQL = [[
-    SELECT word, band, specialist FROM entries
-    WHERE word = ?1 COLLATE NOCASE
+    SELECT e.word, e.band, e.specialist, e.cefr, e.zipf_x100,
+           e.l2_accuracy, e.l2_nobs, NULL, NULL, NULL
+    FROM entries e
+    WHERE e.word = ?1 COLLATE NOCASE
     UNION ALL
-    SELECT e.word, f.band, e.specialist
+    SELECT e.word, f.band, e.specialist, e.cefr,
+           COALESCE(f.zipf_x100, e.zipf_x100),
+           COALESCE(f.l2_accuracy, e.l2_accuracy),
+           COALESCE(f.l2_nobs, e.l2_nobs),
+           f.zipf_x100, f.l2_accuracy, f.l2_nobs
     FROM forms f JOIN entries e ON e.word = f.word
     WHERE f.surface = ?1 COLLATE NOCASE
     LIMIT 1;
@@ -20,12 +26,27 @@ local function valid_row(row)
     return band and band >= 1 and band <= 6 and band == math.floor(band)
 end
 
+local function finite(value)
+    local number = tonumber(value)
+    if not number or number ~= number or number == math.huge or number == -math.huge then
+        return nil
+    end
+    return number
+end
+
 local function row_result(row)
     if not valid_row(row) then return end
     return {
         canonical = tostring(row[1]),
         band = tonumber(row[2]),
         specialist = tonumber(row[3]) == 1 and 1 or 0,
+        cefr = finite(row[4]),
+        zipf_x100 = finite(row[5]),
+        l2_accuracy = finite(row[6]),
+        l2_nobs = finite(row[7]),
+        form_zipf_x100 = finite(row[8]),
+        form_l2_accuracy = finite(row[9]),
+        form_l2_nobs = finite(row[10]),
     }
 end
 

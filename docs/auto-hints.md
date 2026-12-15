@@ -28,10 +28,45 @@ Settings live under **Tools > LexiRead > Word Wise > Automatic hints**.
 | `auto_hint_min_band` | `Advanced` (index 5) | Minimum band: A1, A2, B1, B2, Advanced, or Most difficult |
 | `auto_hint_include_specialist` | on | Allow words with OEWN topic evidence at or above the band threshold |
 | `auto_line_density` | 2 | Number of automatic hints allowed per line when space permits: 1, 2, or 3 |
+| `auto_hint_selection` | `Off` (index 1) | Experimental word-selection profile: Off, Experimental profile, or Custom profile. Off disables only the profile; the standard rules stay in effect. |
 
 The controls are disabled when Word Wise is off, the definition source is
 empty, or the word-label database is missing or has an unsupported schema. They
-use the native LexiRead submenu, not a separate settings dialog.
+use the native LexiRead submenu, not a separate settings dialog. The Word
+selection row has long-press help and stores an option index resolved through
+`Navigation.option("auto_hint_selection", index).value`.
+
+## Experimental word-selection profile
+
+`lexiread.koplugin/lexiread/hint_selection.lua` adds an optional, off-by-default
+selection model. Every existing precondition remains mandatory in every mode:
+`AutoHints.classify`, Word difficulty, Specialist topics, Known/Hidden, case
+hints, missing labels, layout limits, and usable glossary definitions. A model
+may only filter or re-rank surviving candidates; it cannot admit a word below
+the chosen difficulty or bypass a missing short definition, and it never
+changes the displayed definition, lookup counts, marks, or review cards.
+
+The profile is a small versioned JSON file loaded from KOReader's settings
+directory (`lexiread-hint-preset.json` for Experimental, or
+`lexiread-hint-profile.json` for Custom). Validation checks file size, schema,
+compatible feature order, finite coefficients, positive scales, a bounded
+threshold and unknown keys. A missing or broken profile reports a clear message
+and falls back to the standard rules without a crash. Changing the setting or
+profile refreshes the overlay and its resolved candidate cache.
+
+The logistic profile uses only label evidence already returned by the existing
+label point query: difficulty band, effective Zipf frequency, CEFR, L2
+recognition rate, L2 sample size, specialist topic and missing-data flags. Form
+evidence overrides canonical entry evidence when the database has it. Scores
+rank automatic candidates; equal scores keep the previous band, specialist and
+token order. No word list, score table or extra SQL query per word is loaded at
+runtime. Training, local annotation, offline coverage scoring and same-page
+evaluation live in `tools/hint_selection/`, with privacy and workflow details
+in [its README](../tools/hint_selection/README.md).
+
+The shared Experimental preset is not included in the package until the
+retention, precision, privacy and NC-SA licensing gates pass; until then the
+Custom profile path supports personal experiments only.
 
 ### Migration
 
@@ -183,6 +218,7 @@ eligibility and leaves lookup count and review scheduling unchanged.
 | --- | --- |
 | `lexiread.koplugin/lexiread/word_labels.lua` | Validated read-only label handle and bounded cache |
 | `lexiread.koplugin/lexiread/auto_hints.lua` | Band and specialist eligibility |
+| `lexiread.koplugin/lexiread/hint_selection.lua` | Optional model profile validation, scoring and mandatory-rule wrapper |
 | `lexiread.koplugin/lexiread/overlay.lua` | Deferred candidate geometry, ranking, line density, side fallback |
 | `lexiread.koplugin/main.lua` | Settings resolver, migration, known/hidden filter, exact/canonical gloss |
 | `lexiread.koplugin/lexiread/navigation.lua` | Native settings rows and help |
@@ -209,6 +245,10 @@ checks compare the ZIP's database bytes with the source files.
   are not automatic token candidates in this release.
 - Painting depends on available line space; a label can be eligible while a
   particular occurrence is skipped. Real-book sweeps classify these misses.
+- The experimental word-selection profile is off by default and requires
+  reader-specific annotations; no shared preset ships without its efficacy,
+  privacy and licensing gates. It is not a WSD model and never changes which
+  definition is shown.
 - Automatic hints require single-page EPUB mode, matching the overlay scope.
 - Emulator evidence is not physical E Ink evidence. Ghosting, refresh feel,
   touch accuracy, and hardware-key behavior still require device testing.

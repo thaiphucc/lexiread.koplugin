@@ -544,6 +544,11 @@ end
 
 local function autoLess(a, b)
     local left, right = a.auto, b.auto
+    -- A model score ranks automatic candidates only when both records carry
+    -- one. Equal scores keep the old band, specialist, then token order.
+    if left.score ~= nil and right.score ~= nil and left.score ~= right.score then
+        return left.score > right.score
+    end
     if left.band ~= right.band then return left.band > right.band end
     if left.specialist ~= right.specialist then return left.specialist > right.specialist end
     return (a.order or 0) < (b.order or 0)
@@ -608,6 +613,7 @@ function Overlay:pageMarks(source, width, height, hint_bottom)
             key = mark.key, canonical = mark.auto and mark.auto.canonical,
             band = mark.auto and mark.auto.band,
             specialist = mark.auto and mark.auto.specialist,
+            score = mark.auto and mark.auto.score,
             order = mark.order, reason = reason,
         }
     end

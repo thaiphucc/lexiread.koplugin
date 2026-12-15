@@ -32,6 +32,7 @@ function word_labels:lookup(surface)
     if surface == "conundrum" then return { canonical = "conundrum", band = 6, specialist = 0 } end
     if surface == "rip" then return { canonical = "rip", band = 6, specialist = 0 } end
     if surface == "core" then return { canonical = "core", band = 4, specialist = 0 } end
+    if surface == "argument" then return { canonical = "argument", band = 6, specialist = 0 } end
     if surface == "adrenaline" then return nil end
 end
 function word_labels:close() end
@@ -521,6 +522,115 @@ end
 plugin.ui = nil
 assert(plugin:showLexiReadMenu() == true)
 assert(hub.shown == 1, "No native menu API must retain the Hub fallback")
+
+-- Experimental word-selection profile: native option indexes, mandatory
+-- classify exclusions, model scoring, broken-profile fallback, and cache
+-- refresh through the menu callback path.
+do
+    local HintSelection = require("lexiread/hint_selection")
+    local json = require("json")
+    local selectionItem = assert(autoItem("auto_hint_selection"),
+        "Word selection row missing from Automatic hints")
+    assert(selectionItem.text_func():find("Off", 1, true), selectionItem.text_func())
+    assert(selectionItem.sub_item_table[1].checked_func(), "Off must be the default option")
+    assert(selectionItem.sub_item_table[2].text == "Experimental profile")
+    assert(selectionItem.sub_item_table[3].text == "Custom profile")
+    assert(selectionItem.help_text and selectionItem.help_text:find("profile", 1, true))
+    hint_setting = "lexiread-hints"
+    settings.auto_hints = 1
+    settings.overlay_hints = 1
+    settings.overlay_enabled = 1
+    plugin.ui = { dialog = {} }
+    plugin.overlay = package.loaded["lexiread/overlay"].new()
+    plugin:refreshOverlay()
+    local off_record = overlay_state.automatic.lookup("ubiquitous")
+    assert(off_record and off_record.score == nil, "Off must keep old rules without a model score")
+
+    local function writeProfile(path, payload)
+        local handle = assert(io.open(path, "wb"))
+        handle:write(type(payload) == "string" and payload or json.encode(payload))
+        handle:close()
+    end
+    local function profile(intercept, threshold)
+        return {
+            schema = 1, kind = "logistic_l2", version = "main-behavior-v1",
+            feature_order = HintSelection.FEATURE_ORDER,
+            mean = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+            scale = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+            weights = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+            intercept = intercept, threshold = threshold or 0.5,
+        }
+    end
+    local accept_path = os.tmpname()
+    local reject_path = os.tmpname()
+    local broken_path = os.tmpname()
+    writeProfile(accept_path, profile(5))
+    writeProfile(reject_path, profile(-5))
+    writeProfile(broken_path, "{ not json")
+    plugin.hint_profile_paths = { custom = accept_path, experimental = accept_path }
+    local notices = {}
+    plugin.notify = function(_, message) notices[#notices + 1] = message end
+
+    -- Callback path stores the option index and resolves the profile score.
+    selectionItem.sub_item_table[3].callback()
+    assert(settings.auto_hint_selection == 3, "Menu must store the option index")
+    assert(selectionItem.sub_item_table[3].checked_func())
+    assert(plugin:autoHintSettings().selection == "custom")
+    local accepted = overlay_state.automatic.lookup("ubiquitous")
+    assert(accepted and accepted.score and accepted.score > 0.9,
+        "Custom profile must produce a finite model score through the menu path")
+    -- Word difficulty and specialist settings remain mandatory even with a
+    -- model score that would accept everything.
+    assert(overlay_state.automatic.lookup("core") == nil,
+        "Word difficulty must still block a below-threshold row")
+    assert(overlay_state.automatic.lookup("argument") == nil,
+        "Known/hidden suppression must still block the row before the model")
+    assert(overlay_state.automatic.lookup("adrenaline") == nil,
+        "A missing label row cannot be scored or hinted")
+    assert(plugin:autoHintFor("ubiquitous") ~= nil)
+    assert(store:getWord("argument") ~= nil)
+
+    -- Rejecting profile filters all candidates after classify.
+    plugin.hint_profile_paths.custom = reject_path
+    settings.auto_hint_selection = 3
+    plugin:refreshOverlay()
+    assert(overlay_state.automatic.lookup("ubiquitous") == nil,
+        "A rejecting profile must filter classified candidates")
+    assert(plugin.hint_profile_error == nil)
+
+    -- Broken profile reports clearly and falls back to the old rules.
+    notices = {}
+    plugin.hint_profile_paths.custom = broken_path
+    plugin:changeSetting("auto_hint_selection", 1)
+    plugin:changeSetting("auto_hint_selection", 3)
+    assert(plugin.hint_profile_error == "profile_json", tostring(plugin.hint_profile_error))
+    assert(#notices >= 1 and notices[#notices]:find("standard rules", 1, true),
+        "A broken profile must notify the reader and mention fallback: count="
+            .. tostring(#notices) .. " first=" .. tostring(notices[1])
+            .. " notify=" .. tostring(plugin.notify) .. " err=" .. tostring(plugin.hint_profile_error))
+    local fallback_record = overlay_state.automatic.lookup("ubiquitous")
+    assert(fallback_record and fallback_record.score == nil,
+        "A broken profile must fall back to standard rules")
+
+    -- Missing profile file is also an explicit fallback, not a crash.
+    plugin.hint_profile_paths.custom = "/tmp/lexiread-no-profile.json"
+    plugin:refreshOverlay()
+    assert(plugin.hint_profile_error == "profile file is missing")
+    assert(overlay_state.automatic.lookup("ubiquitous").score == nil)
+
+    -- Off returns to exact old behavior and clears the profile error.
+    plugin.hint_profile_paths.custom = accept_path
+    selectionItem.sub_item_table[1].callback()
+    assert(settings.auto_hint_selection == 1)
+    assert(selectionItem.text_func():find("Off", 1, true))
+    assert(overlay_state.automatic.lookup("ubiquitous").score == nil)
+    plugin.hint_profile_paths = nil
+    plugin.notify = nil
+    settings.auto_hint_selection = nil
+    os.remove(accept_path)
+    os.remove(reject_path)
+    os.remove(broken_path)
+end
 
 for _, name in ipairs(modules) do package.loaded[name] = saved[name] end
 print("Main behavior tests passed")

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="lexiread-session" content="{{SESSION_TOKEN}}">
+  <meta name="lexiread-initial-split" content="{{INITIAL_SPLIT}}">
+  <title>LexiRead — Chọn từ chưa biết</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div id="progress" class="progress" aria-live="polite">Đang tải…</div>
+      <div id="status" class="status" role="status" aria-live="assertive"></div>
+    </header>
+    <p class="instruction">Bấm những từ bạn chưa biết khi đọc câu này, không tra từ.</p>
+    <section id="sentence" class="sentence" aria-label="Câu cần chấm"></section>
+    <nav class="controls" aria-label="Thao tác chấm câu">
+      <button id="back" type="button" disabled>← Quay lại sửa</button>
+      <span class="spacer"></span>
+      <button id="know-all" type="button">Biết hết</button>
+      <button id="skip" type="button">Bỏ qua</button>
+      <button id="confirm" type="button" class="primary">Xác nhận</button>
+    </nav>
+    <footer class="shortcuts">
+      Phím tắt: <kbd>Enter</kbd> Xác nhận · <kbd>K</kbd> Biết hết · <kbd>S</kbd> Bỏ qua · <kbd>B</kbd>/<kbd>←</kbd> Quay lại sửa. Bấm lại một từ để bỏ chọn.
+    </footer>
+  </main>
+</body>
+</html>

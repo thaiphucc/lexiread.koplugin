@@ -29,7 +29,17 @@ wsl -d LexiRead-Test -u lexiread --cd (Get-Location).Path -- bash tests/windows.
 ```
 
 `tests/run.lua` runs every Lua unit/UI-model suite. `tests/windows.sh` adds
-native probes, real-book checks, dictionary matrices, and screenshot capture.
+native probes, real-book checks, dictionary matrices, screenshot capture, and
+isolated hint-selection sentence capture:
+
+```bash
+bash tests/windows.sh capture-hints alice
+```
+
+The hint-selection capture writes under `.lexiread-local/word-hint/captures/`
+and never enters Git or the plugin ZIP. See
+[`tools/hint_selection/README.md`](../tools/hint_selection/README.md) for the
+local annotation, training, scoring, evaluation and profile workflow.
 Those commands require a local KOReader runtime and the assets described below.
 
 ## Native and display checks

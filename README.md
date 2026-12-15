@@ -103,6 +103,10 @@ LexiRead is built for English learners who read English books in KOReader.
   screenshot proves the rendered configuration, not every physical E Ink
   device or reader host.
 - There is no cross-device vocabulary sync or remote reading-history storage.
+- Experimental word-selection profiles are opt-in and require local reader
+  annotations; Off is the default, no shared preset ships without its
+  efficacy, privacy and licensing checks, and displayed definitions never
+  change.
 
 ## Install
 

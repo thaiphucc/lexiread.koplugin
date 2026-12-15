@@ -26,6 +26,12 @@ Navigation.OPTIONS = {
         { label = _("3 hints per line"), value = 3 },
         default = 2,
     },
+    auto_hint_selection = {
+        { label = _("Off"), value = "off" },
+        { label = _("Experimental profile"), value = "experimental" },
+        { label = _("Custom profile"), value = "custom" },
+        default = 1,
+    },
     review_new_per_day = {
         { label = _("Off"), value = 0 },
         { label = "1", value = 1 },
@@ -251,6 +257,11 @@ local function wordwise_rows(state)
             id = "auto_line_density", text = _("Hints per line"),
             mandatory = Navigation.option("auto_line_density", state.auto_line_density).label,
             help_text = _("Choose how many automatic hints may appear on one line when there is room. Two hints per line is the default."),
+        },
+        {
+            id = "auto_hint_selection", text = _("Word selection"),
+            mandatory = Navigation.option("auto_hint_selection", state.auto_hint_selection).label,
+            help_text = _("Choose a saved word-selection profile. Off disables only the profile and keeps the standard Word difficulty and specialist rules. Experimental profile uses the bundled experiment settings; Custom profile loads lexiread-hint-profile.json from KOReader's settings directory. A missing or broken profile falls back to the standard rules."),
         },
     }
     local rows = {

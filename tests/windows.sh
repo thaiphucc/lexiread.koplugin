@@ -232,6 +232,74 @@ run_real_book_once() (
     return 1
 )
 
+if [[ "$action" == eval-hints ]]; then
+    book_name="${1:?usage: windows.sh eval-hints <book> <policy> [profile] [targets]}"
+    policy="${2:-advanced}"
+    profile="${3:-}"
+    targets="${4:-$root/.lexiread-local/word-hint/eval/targets-$book_name.json}"
+    host="${LEXIREAD_REAL_BOOK_HOST:-stock}"
+    book_path="$root/.lexiread-local/books/$book_name.epub"
+    [[ -f "$book_path" ]] || { printf 'Missing book: %s\n' "$book_path" >&2; exit 2; }
+    [[ -f "$targets" ]] || { printf 'Missing evaluation targets: %s\n' "$targets" >&2; exit 2; }
+    if [[ "$policy" == "logistic_l2" ]]; then
+        [[ -n "$profile" && -f "$profile" ]] || { printf 'Missing profile for logistic_l2\n' >&2; exit 2; }
+    fi
+    harness_new_profile "eval-hints-$book_name"
+    real_book_setup "$KO_HOME"
+    cp "$root/tests/hint_selection_eval.lua" "$KO_HOME/patches/2-lexiread-hint-eval.lua"
+    output="$root/.lexiread-local/word-hint/eval"
+    mkdir -p "$output"
+    export KO_HOME
+    export LEXIREAD_REAL_BOOK_MODE=eval
+    export LEXIREAD_REAL_BOOK_NAME="$book_name"
+    export LEXIREAD_REAL_BOOK_OUTPUT="$output"
+    export LEXIREAD_REAL_BOOK_TSV="$root/tests/fixtures/real_book_words.tsv"
+    export LEXIREAD_REAL_BOOK_AUTO_MIN_BAND=5
+    export LEXIREAD_REAL_BOOK_LINE_SPACING="${LEXIREAD_REAL_BOOK_LINE_SPACING:-175}"
+    export LEXIREAD_HINT_EVAL_TARGETS="$(realpath "$targets")"
+    export LEXIREAD_HINT_EVAL_OUTPUT="$output"
+    export LEXIREAD_HINT_POLICY="$policy"
+    export LEXIREAD_HINT_PROFILE="${profile:+$(realpath "$profile")}"
+    export LEXIREAD_NATIVE_PROBE_DICT=en-en
+    cd "$app"
+    log="$output/eval-$book_name-$policy.log"
+    if timeout 600s ./reader.lua "$KO_HOME/books/$book_name.epub" > "$log" 2>&1 \
+        && grep -q 'LEXIREAD HINT EVAL PASS' "$log"; then
+        grep -E 'LEXIREAD HINT EVAL PASS' "$log"
+        exit 0
+    fi
+    tail -n 80 "$log" >&2
+    exit 1
+fi
+if [[ "$action" == capture-hints ]]; then
+    book_name="${1:?usage: windows.sh capture-hints <book>}"
+    host="${LEXIREAD_REAL_BOOK_HOST:-stock}"
+    book_path="$root/.lexiread-local/books/$book_name.epub"
+    [[ -f "$book_path" ]] || { printf 'Missing book: %s\n' "$book_path" >&2; exit 2; }
+    harness_new_profile "capture-hints-$book_name"
+    real_book_setup "$KO_HOME"
+    cp "$root/tests/hint_selection_capture.lua" "$KO_HOME/patches/2-lexiread-hint-capture.lua"
+    output="$root/.lexiread-local/word-hint/captures"
+    mkdir -p "$output"
+    export KO_HOME
+    export LEXIREAD_REAL_BOOK_MODE=capture
+    export LEXIREAD_REAL_BOOK_NAME="$book_name"
+    export LEXIREAD_REAL_BOOK_OUTPUT="$output"
+    export LEXIREAD_REAL_BOOK_TSV="$root/tests/fixtures/real_book_words.tsv"
+    export LEXIREAD_REAL_BOOK_AUTO_MIN_BAND=5
+    export LEXIREAD_REAL_BOOK_LINE_SPACING="${LEXIREAD_REAL_BOOK_LINE_SPACING:-175}"
+    export LEXIREAD_HINT_CAPTURE_SHA256="$(sha256sum "$book_path" | cut -d' ' -f1)"
+    export LEXIREAD_NATIVE_PROBE_DICT=en-en
+    cd "$app"
+    log="$output/capture-$book_name.log"
+    if timeout 1200s ./reader.lua "$KO_HOME/books/$book_name.epub" > "$log" 2>&1 \
+        && grep -q 'LEXIREAD HINT CAPTURE PASS' "$log"; then
+        grep -E 'LEXIREAD HINT CAPTURE PASS' "$log"
+        exit 0
+    fi
+    tail -n 80 "$log" >&2
+    exit 1
+fi
 if [[ "$action" == probe-real-multi || "$action" == sweep-real ]]; then
     book_name="${1:?usage: windows.sh probe-real-multi|sweep-real <book> [target]}"
     target_word="${2:-}"
@@ -466,6 +534,6 @@ case "$action" in
             exit 1
         fi ;;
     *)
-        printf 'Usage: %s [test [suite] | dictionaries | real-world | showcase-empty | showcase-populated | launch [profile] [book] | probe [profile] [dictionary] | probe-real [profile] <book.epub> <word> | probe-real-multi <book> [word] | sweep-real <book>\n' "$0" >&2
+        printf 'Usage: %s [test [suite] | dictionaries | real-world | showcase-empty | showcase-populated | launch [profile] [book] | probe [profile] [dictionary] | probe-real [profile] <book.epub> <word> | probe-real-multi <book> [word] | sweep-real <book> | capture-hints <book> | eval-hints <book> <policy> [profile] [targets]\n' "$0" >&2
         exit 2 ;;
 esac
