@@ -48,4 +48,13 @@ local evidence_match = assert(Wsd.choose(evidence_candidates,
 assert(evidence_match.id == "escort" and evidence_match.matched[1] == "escort",
     "Synonym evidence must contribute to sense scoring")
 
+local condition_candidates = {
+    { id = "government", text = "the group of people comprising the government of a sovereign state" },
+    { id = "condition", text = "a condition; a set of circumstances applying at any given time" },
+}
+local condition_match = assert(Wsd.choose(condition_candidates,
+    "The patient was in a critical condition, a dangerous state.", "state"))
+assert(condition_match.id == "condition" and condition_match.matched[1] == "condition",
+    "Content words such as condition must remain sense evidence")
+
 print("WSD tests passed")

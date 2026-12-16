@@ -21,7 +21,7 @@ local STOPWORDS = {
     beside = true, through = true, around = true, used = true, make = true,
     made = true, way = true, kind = true, type = true, thing = true,
     something = true, someone = true, person = true, place = true, time = true,
-    act = true, process = true, state = true, quality = true, condition = true,
+    act = true, process = true, state = true, quality = true,
     having = true, relating = true, connected = true, involving = true,
 }
 
