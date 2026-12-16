@@ -100,6 +100,7 @@ package.loaded["lexiread/definitions"] = {
         return #text <= 72 and text or nil
     end,
     find = function() end,
+    selectSense = function() return nil end,
 }
 package.loaded["lexiread/history"] = {}
 package.loaded["lexiread/hints"] = hints
@@ -214,7 +215,8 @@ do
         end,
     }
     package.loaded["lexiread/compat"].keepZenDictionaryButtons = function() end
-    plugin.cacheDefinition = function() end
+    local captured_context
+    plugin.cacheDefinition = function(_, _, _, context) captured_context = context end
     plugin:attachDictionary(dictionary)
     local native = { dict = "en-en", definition = "another entry" }
     local popup = dictionary:showDict("May", { native })
@@ -228,6 +230,12 @@ do
     popup = dictionary:showDict("RIP", { native })
     assert(#popup.results == 1 and popup.results[1] == native,
         "An unverified initialism must not invent a bundled definition")
+    plugin.current_lookup_event = { id = 88, key = "may", excerpt = "The month began." }
+    popup = dictionary:showDict("May", { native })
+    assert(captured_context and captured_context.id == 88,
+        "Popup lookup must receive the current lookup event context")
+    assert(plugin.current_lookup_event == nil,
+        "The occurrence context must be consumed once by the popup")
     plugin.cacheDefinition = nil
 end
 assert(alias_hint == "cover to block heat or sound" and alias_source == "lexiread-hints",
@@ -340,6 +348,34 @@ do
         "The lookup must save the selected Review source")
     assert(plugin:hintFor("argument") == "a short meaning",
         "The same lookup must preserve the short definition from the on-page source")
+    local occurrences = {}
+    store.saveLookupSense = function(_, event_id, source, sense)
+        occurrences[#occurrences + 1] = { event_id = event_id, source = source, sense = sense }
+        return true
+    end
+    local select_sense = package.loaded["lexiread/definitions"].selectSense
+    package.loaded["lexiread/definitions"].selectSense = function(_, source, word, context)
+        if word == "argument" and context == "the act of arguing" then
+            return { text = "occurrence sense from " .. source }
+        end
+    end
+    plugin:cacheDefinition("argument", { { dict = review_source }, { dict = "en-en" } }, {
+        id = 77, key = "argument", excerpt = "the act of arguing",
+    })
+    assert(#occurrences == 2 and occurrences[1].event_id == 77
+        and occurrences[1].sense == "occurrence sense from " .. review_source
+        and occurrences[2].source == "en-en",
+        "A matching lookup context must store per-occurrence senses only")
+    occurrences = {}
+    plugin:cacheDefinition("argument", { { dict = review_source }, { dict = "en-en" } }, {
+        id = 77, key = "other", excerpt = "the act of arguing",
+    })
+    assert(#occurrences == 0, "A stale or mismatched context must not store a sense")
+    occurrences = {}
+    plugin:cacheDefinition("argument", { { dict = review_source }, { dict = "en-en" } })
+    assert(#occurrences == 0, "Lookup without an occurrence must keep word-level fallback")
+    store.saveLookupSense = nil
+    package.loaded["lexiread/definitions"].selectSense = select_sense
     store.saveDefinition, store.wordHint = save, word_hint
     package.loaded["lexiread/definitions"].find = find
     settings.review_dictionary = nil

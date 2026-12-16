@@ -98,7 +98,9 @@ function LexiRead:attachDictionary(dictionary)
                 for _, result in ipairs(results or {}) do amended[#amended + 1] = result end
                 results = amended
             end
-            self:cacheDefinition(word, results)
+            local lookup_context = self.current_lookup_event
+            self.current_lookup_event = nil
+            self:cacheDefinition(word, results, lookup_context)
             local lookup_word = { word = word }
             self.count_button.text_func = function()
                 local row = self:getPopupWord(lookup_word)
@@ -195,15 +197,19 @@ function LexiRead:captureLookup(dictionary, word, is_sane, highlight, close_call
 end
 
 function LexiRead:trackLookup(event)
-    if event and self:database():recordReadingLookup(event) then
+    local event_id = event and self:database():recordReadingLookup(event)
+    if event_id then
         self.popup_key = nil
         local key = Words.key(event.word)
+        self.current_lookup_event = {
+            id = event_id, key = key, excerpt = event.excerpt or "",
+        }
         self:createCards(key)
         self:updateMark(key, true)
     end
 end
 
-function LexiRead:cacheDefinition(word, results)
+function LexiRead:cacheDefinition(word, results, lookup_context)
     if not results or not results[1] then return end
     self:run(function()
         local key = Words.key(word)
@@ -216,6 +222,16 @@ function LexiRead:cacheDefinition(word, results)
             if definition then
                 store:saveDefinition(key, source, definition, hint, entry)
                 saved = true
+            end
+            if lookup_context and lookup_context.id and lookup_context.key == key
+                and type(lookup_context.excerpt) == "string" and lookup_context.excerpt ~= "" then
+                local ok, sense = pcall(Definitions.selectSense, results, source, word,
+                    lookup_context.excerpt)
+                if not ok then
+                    logger.warn("LexiRead WSD:", sense)
+                elseif sense and type(sense.text) == "string" and sense.text ~= "" then
+                    store:saveLookupSense(lookup_context.id, source, sense.text)
+                end
             end
         end
         if saved then

@@ -127,8 +127,8 @@ function Store.open(sqlite, path, now)
         self.conn:exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 250;")
         self:transaction(function()
             local version = tonumber(self.conn:rowexec("PRAGMA user_version;"))
-            if version == 4 then return end
-            if version ~= 0 and version ~= 1 and version ~= 2 and version ~= 3 then
+            if version == 5 then return end
+            if version ~= 0 and version ~= 1 and version ~= 2 and version ~= 3 and version ~= 4 then
                 error("Unsupported LexiRead database schema: " .. tostring(version))
             end
             if version < 2 then
@@ -142,10 +142,21 @@ function Store.open(sqlite, path, now)
                 self:write(UPDATE_STATS)
             end
             if version < 3 then self.conn:exec("ALTER TABLE definitions ADD COLUMN entry TEXT;") end
-            self.conn:exec([[ALTER TABLE words ADD COLUMN hint_requested INTEGER NOT NULL DEFAULT 0
-                CHECK (hint_requested IN (0, 1));
-                CREATE INDEX words_with_requested_hints ON words(key) WHERE hint_requested = 1;
-                PRAGMA user_version = 4;]])
+            if version < 4 then
+                self.conn:exec([[ALTER TABLE words ADD COLUMN hint_requested INTEGER NOT NULL DEFAULT 0
+                    CHECK (hint_requested IN (0, 1));
+                    CREATE INDEX words_with_requested_hints ON words(key) WHERE hint_requested = 1;
+                    PRAGMA user_version = 4;]])
+            end
+            if version < 5 then
+                self.conn:exec([[CREATE TABLE lookup_senses (
+                    event_id INTEGER NOT NULL REFERENCES lookup_events(id) ON DELETE CASCADE,
+                    dictionary TEXT NOT NULL,
+                    sense TEXT NOT NULL,
+                    PRIMARY KEY (event_id, dictionary)
+                );
+                PRAGMA user_version = 5;]])
+            end
         end)
     end)
     if not ok then
@@ -185,7 +196,8 @@ function Store:recordLookup(event, source)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);]],
         key, event.time, source, event.path or "", event.title or "", event.author or "",
         event.chapter or "", event.excerpt or "", event.locator or "")
-    return true
+    local row = self:query("SELECT last_insert_rowid() AS id;")[1]
+    return row and row.id or false
 end
 
 function Store:recordReadingLookup(event)
@@ -295,6 +307,30 @@ function Store:latestExcerpt(key)
         WHERE word_key = ? AND excerpt <> ''
         ORDER BY looked_up_at DESC, id DESC LIMIT 1;]], key)[1]
     if row then return row.excerpt, row.looked_up_at end
+end
+
+-- Store a selected sense for one lookup event, never as a word-level definition.
+-- The gloss text is the persisted sense content; transient candidate indexes
+-- from a dictionary response are not persisted as identity.
+function Store:saveLookupSense(event_id, dictionary, sense)
+    if not event_id or not dictionary or dictionary == "" or not sense or sense == "" then return false end
+    self:write([[INSERT OR REPLACE INTO lookup_senses (event_id, dictionary, sense)
+        SELECT id, ?, ? FROM lookup_events WHERE id = ?;]], dictionary, sense, event_id)
+    return self.conn:rowexec("SELECT changes();") > 0
+end
+
+function Store:lookupSense(event_id, preferred)
+    if not event_id then return nil end
+    local row
+    if preferred and preferred ~= "" then
+        row = self:query([[SELECT dictionary, sense FROM lookup_senses
+            WHERE event_id = ?
+            ORDER BY CASE dictionary WHEN ? THEN 0 ELSE 1 END, dictionary LIMIT 1;]], event_id, preferred)[1]
+    else
+        row = self:query([[SELECT dictionary, sense FROM lookup_senses
+            WHERE event_id = ? ORDER BY dictionary LIMIT 1;]], event_id)[1]
+    end
+    if row then return row.sense, row.dictionary end
 end
 
 function Store:saveDefinition(key, dictionary, definition, hint, entry)

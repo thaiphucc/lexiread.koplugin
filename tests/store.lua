@@ -49,7 +49,7 @@ local function testMigration()
     local conn = sqlite.open(":memory:")
     createV1Fixture(conn)
     local db = Store.open({ open = function() return conn end }, ":memory:", 200)
-    assert(db.conn:rowexec("PRAGMA user_version;") == 4)
+    assert(db.conn:rowexec("PRAGMA user_version;") == 5)
     assert(db:getSetting("installed_at") == 100 and db:getSetting("overlay_enabled") == 1)
     assert(db:getSetting("reopen_known") == 1)
     db:setSetting("hint_dictionary", "001")
@@ -196,13 +196,14 @@ local function testDefinitionsAndReviews()
     if LEXIREAD_TEST_DB then
         db:close()
         local v2 = sqlite.open(path)
-        v2:exec([[ALTER TABLE definitions DROP COLUMN entry;
+        v2:exec([[DROP TABLE lookup_senses;
+            ALTER TABLE definitions DROP COLUMN entry;
             DROP INDEX words_with_requested_hints;
             ALTER TABLE words DROP COLUMN hint_requested;
             PRAGMA user_version = 2;]])
         v2:close()
         db = Store.open(sqlite, path, 900)
-        assert(db.conn:rowexec("PRAGMA user_version;") == 4)
+        assert(db.conn:rowexec("PRAGMA user_version;") == 5)
         assert(db:getSetting("installed_at") == 100)
         assert(db:wordDefinition("alpha", source) == "First letter\nA second sense")
         assert(db:reviewEntry("alpha", source) == nil, "A legacy summary is not a full entry")
@@ -250,6 +251,48 @@ local function testDefinitionsAndReviews()
     db:close()
 end
 
+local function testLookupSenses()
+    local db = Store.open(sqlite, ":memory:", 100)
+    local first = db:recordReadingLookup{
+        word = "bank", time = 110, path = "/book.epub", title = "Book",
+        excerpt = "The canoe rested on the bank beside the water.",
+    }
+    local second = db:recordReadingLookup{
+        word = "bank", time = 111, path = "/book.epub", title = "Book",
+        excerpt = "The financial institution approved the loan.",
+    }
+    assert(type(first) == "number" and type(second) == "number" and first ~= second)
+    assert(db:saveLookupSense(first, "WordNet Test", "sloping land beside a body of water"))
+    assert(db:saveLookupSense(second, "WordNet Test", "a financial institution that accepts deposits"))
+    assert(db:lookupSense(first) == "sloping land beside a body of water")
+    assert(db:lookupSense(second) == "a financial institution that accepts deposits")
+    assert(db:saveLookupSense(first, "Second Dictionary", "shore"))
+    local preferred_sense, preferred_dictionary = db:lookupSense(first, "Second Dictionary")
+    assert(preferred_sense == "shore" and preferred_dictionary == "Second Dictionary")
+    assert(db:lookupSense(first, "Missing Dictionary") == "shore")
+    assert(not db:saveLookupSense(999999, "WordNet Test", "no event"))
+    assert(not db:saveLookupSense(first, "", "no dictionary"))
+    assert(db:wordDefinition("bank", "WordNet Test") == nil,
+        "Occurrence sense must not write the word-level definition")
+    db:saveDefinition("bank", "WordNet Test", "word-level definition", "word-level hint")
+    assert(db:wordDefinition("bank", "WordNet Test") == "word-level definition")
+    db:close()
+
+    local path = os.tmpname()
+    local setup = Store.open(sqlite, path, 100)
+    setup:close()
+    local conn = sqlite.open(path)
+    conn:exec("DROP TABLE lookup_senses; PRAGMA user_version = 4;")
+    conn:close()
+    local migrated = Store.open(sqlite, path, 100)
+    assert(migrated.conn:rowexec("PRAGMA user_version;") == 5)
+    assert(migrated.conn:rowexec([[SELECT COUNT(*) FROM sqlite_master
+        WHERE type = 'table' AND name = 'lookup_senses';]]) == 1)
+    migrated:close()
+    os.remove(path)
+end
+
 testMigration()
 testMigrationRollback()
 testDefinitionsAndReviews()
+testLookupSenses()

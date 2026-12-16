@@ -150,6 +150,8 @@ do
     local senses = Definitions.senses(rows, "WordNet Test", "bank")
     assert(#senses >= 2, "Two numbered senses must produce candidates")
     assert(senses[1].id ~= senses[2].id, "Sense candidate ids must be distinct")
+    assert(senses[1].content_id ~= senses[2].content_id,
+        "Sense content identities must be distinct")
     assert(senses[1].id:match("^WordNet Test:1:%d+$"), senses[1].id)
     assert(senses[1].text:find("sloping land", 1, true), senses[1].text)
     assert(senses[2].text:find("financial institution", 1, true), senses[2].text)
