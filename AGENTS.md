@@ -84,6 +84,23 @@ A test may use private assets only through a documented local path. Keep the
 asset out of Git, fail or skip explicitly when it is missing, and record the
 coverage gap. Never present a skipped private-data check as a pass.
 
+## Workspace and runtime cleanup
+
+After a task, remove temporary files and caches it created, and keep local
+evidence only while it is still needed.
+
+- The WSL test root `/home/lexiread/lexiread-test` keeps only `install/`,
+  `tools/`, and `python-deps/`. Delete retained `profiles/`, scratch `work/`,
+  old probe output, and caches when done. `LEXIREAD_KEEP_PROFILE=1` is only for
+  active debugging; remove the retained profile before handoff.
+- Delete stale `.lexiread-local/` screenshots, temporary packages, and probe
+  caches. Preserve user data, annotations, reports, and release evidence the
+  task still references.
+- When deleting files inside the WSL test distro, reclaim VHDX space if the
+  file is materially larger than `df` usage, using a clean export/import or
+  supported compaction. Verify the runtime still starts, then delete any
+  temporary export.
+
 ## Automatic delivery and verification reuse
 
 - For authorized project changes, commit only the completed task's own files,
