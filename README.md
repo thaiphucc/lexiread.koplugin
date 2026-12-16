@@ -55,11 +55,18 @@ Every screenshot in this README shows *On the Origin of Species*
 
 ## Keep the vocabulary you meet
 
-Hold a word for the native KOReader dictionary popup, then open its LexiRead
-profile or update its learning status. Profiles show a saved definition,
-learning status, lookup count, book count and the latest saved passage.
-Lookup history carries the chapter and timestamp when those details are
-available, and can reopen the original passage if its locator is usable.
+ Hold a word for the native KOReader dictionary popup, then open its LexiRead
+ profile or update its learning status. Profiles show a saved definition,
+ learning status, lookup count, book count and the latest saved passage.
+ Lookup history carries the chapter and timestamp when those details are
+ available, and can reopen the original passage if its locator is usable.
+
+Enable **Word Wise → Contextual sense** to also show the dictionary sense
+chosen from the sentence where you looked up a word. It is off by default;
+the selected sense appears in lookup details and the word profile, while
+word-level definitions, hints and reviews stay unchanged. A missing or
+uncertain match falls back to the normal definition. See
+[Contextual sense](docs/contextual-sense.md) for the behavior and limits.
 
 **My words** offers search, learning-status filters and several sort orders.
 **This book** summarizes the current book's lookups, unique words, repeated
@@ -152,6 +159,7 @@ Its sources and distribution terms are documented in
 ## Documentation
 
 - [Automatic hints and metadata policy](docs/auto-hints.md)
+- [Contextual sense](docs/contextual-sense.md)
 - [Review settings](docs/review.md)
 - [Dictionary and glossary sources](docs/dictionaries.md)
 - [Update verification and recovery](docs/updater.md)

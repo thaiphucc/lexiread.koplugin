@@ -114,6 +114,7 @@ local function run()
         "curious", "remarkable", "sitting", "beginning", "forgotten", "thousand",
     }
     local time = os.time{ year = 2026, month = 8, day = 3, hour = 17, min = 30 }
+    local contexts = {}
     for index, word in ipairs(words) do
         local hit = assert(exactHit(ui.document, word, Context), "No exact occurrence of " .. word
             .. "; use the pinned Alice EPUB or Pride and Prejudice")
@@ -121,9 +122,14 @@ local function run()
             text = word, pos0 = hit.start, pos1 = hit["end"],
         })
         assert(Context.hasWord(event.excerpt, word), event.excerpt)
-        assert(store:recordReadingLookup(event))
+        local event_id = assert(store:recordReadingLookup(event))
+        contexts[#contexts + 1] = { id = event_id, sense = "Quality context sense for " .. word }
     end
     assert(store:importHistory({ { word = "legacy", time = time - 100, title = title } }) == 1)
+    store:setSetting("contextual_sense", 2)
+    for _, item in ipairs(contexts) do
+        assert(store:saveLookupSense(item.id, "quality-dictionary", item.sense))
+    end
     local total = #words + 1
     local summary = store:bookSummary(ui.document.file, title)
     assert(summary.lookups == total)
@@ -177,6 +183,7 @@ local function run()
     interact(list, assert(target), "hold")
     local context = widget(title)
     assert(context.text:find("Reading context", 1, true))
+    assert(context.text:find("Sense in this lookup", 1, true), context.text)
     button(context, "Back").callback()
     assert(widget("Lookups") == list)
     interact(list, target, "tap")
@@ -199,6 +206,7 @@ local function run()
     Library.showProfile(plugin, tracked.key, nil, { back_text = "Back" })
     local profile = widget(tracked.label)
     assert(profile.text:find("Reading context", 1, true))
+    assert(profile.text:find("Sense in latest lookup", 1, true), profile.text)
     shot("05-word-profile")
     button(profile, "Back").callback()
     local long_word = store:getWord(title:find("Pride", 1, true) and "agreeable" or "marmalade")

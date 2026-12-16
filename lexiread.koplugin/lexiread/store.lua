@@ -319,6 +319,8 @@ function Store:saveLookupSense(event_id, dictionary, sense)
     return self.conn:rowexec("SELECT changes();") > 0
 end
 
+-- Prefer the selected dictionary, then fall back to any saved dictionary so
+-- a missing source setting does not hide an occurrence-specific result.
 function Store:lookupSense(event_id, preferred)
     if not event_id then return nil end
     local row
@@ -331,6 +333,13 @@ function Store:lookupSense(event_id, preferred)
             WHERE event_id = ? ORDER BY dictionary LIMIT 1;]], event_id)[1]
     end
     if row then return row.sense, row.dictionary end
+end
+
+function Store:latestLookupSense(key, preferred)
+    local event = self:query([[SELECT id FROM lookup_events
+        WHERE word_key = ? ORDER BY looked_up_at DESC, id DESC LIMIT 1;]], key)[1]
+    if not event then return nil end
+    return self:lookupSense(event.id, preferred)
 end
 
 function Store:saveDefinition(key, dictionary, definition, hint, entry)

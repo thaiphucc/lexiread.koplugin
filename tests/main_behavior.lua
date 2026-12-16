@@ -392,6 +392,13 @@ do
             return { text = "occurrence sense from " .. source }
         end
     end
+    occurrences = {}
+    settings.contextual_sense = nil
+    plugin:cacheDefinition("argument", { { dict = review_source }, { dict = "en-en" } }, {
+        id = 77, key = "argument", excerpt = "the act of arguing",
+    })
+    assert(#occurrences == 0, "Contextual sense must be off by default")
+    settings.contextual_sense = 2
     plugin:cacheDefinition("argument", { { dict = review_source }, { dict = "en-en" } }, {
         id = 77, key = "argument", excerpt = "the act of arguing",
     })
@@ -409,6 +416,7 @@ do
     assert(#occurrences == 0, "Lookup without an occurrence must keep word-level fallback")
     store.saveLookupSense = nil
     package.loaded["lexiread/definitions"].selectSense = select_sense
+    settings.contextual_sense = nil
     store.saveDefinition, store.wordHint = save, word_hint
     package.loaded["lexiread/definitions"].find = find
     settings.review_dictionary = nil
@@ -426,8 +434,20 @@ assert(sections[5].sub_item_table_func and sections[6].sub_item_table_func and s
 assert(hub.shown == 0, "The native menu must not open a floating dialog")
 local wordwise = sections[5].sub_item_table_func()
 local auto
-for _, row in ipairs(wordwise) do if row.id == "auto" then auto = row end end
+local contextual
+for _, row in ipairs(wordwise) do
+    if row.id == "auto" then auto = row end
+    if row.id == "contextual_sense" then contextual = row end
+end
 assert(auto, "Automatic hints group missing from Word Wise")
+assert(contextual and contextual.text == "Contextual sense", "Contextual sense row missing from Word Wise")
+assert(contextual.sub_item_table[1].checked_func(), "Contextual sense must default to Off")
+contextual.sub_item_table[2].callback()
+assert(settings.contextual_sense == 2, "Contextual sense must store the option index")
+assert(contextual.text_func():find("Show in lookup details", 1, true))
+contextual.sub_item_table[1].callback()
+assert(settings.contextual_sense == 1 and contextual.sub_item_table[1].checked_func())
+settings.contextual_sense = nil
 assert(auto.text_func():find("Advanced", 1, true), auto.text_func())
 local function autoItem(id)
     for _, item in ipairs(auto.sub_item_table) do

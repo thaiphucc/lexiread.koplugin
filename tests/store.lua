@@ -276,6 +276,13 @@ local function testLookupSenses()
     assert(db:saveLookupSense(second, "WordNet Test", finance.text))
     assert(db:lookupSense(first) == land.text)
     assert(db:lookupSense(second) == finance.text)
+    assert(db:latestLookupSense("bank", "WordNet Test") == finance.text,
+        "The latest lookup sense must use the latest lookup event")
+    local third = db:recordReadingLookup{
+        word = "bank", time = 112, path = "/book.epub", title = "Book", excerpt = "",
+    }
+    assert(db:latestLookupSense("bank", "WordNet Test") == nil,
+        "A latest lookup without a selected sense must not reuse an older occurrence")
     assert(db:saveLookupSense(first, "Second Dictionary", "shore"))
     local preferred_sense, preferred_dictionary = db:lookupSense(first, "Second Dictionary")
     assert(preferred_sense == "shore" and preferred_dictionary == "Second Dictionary")
@@ -289,6 +296,7 @@ local function testLookupSenses()
     db:write("DELETE FROM lookup_events WHERE id = ?;", first)
     assert(db:query("SELECT COUNT(*) AS total FROM lookup_senses WHERE event_id = ?;", first)[1].total == 0,
         "Deleting a lookup event must cascade to its occurrence senses")
+    assert(third > second, "The latest lookup event id must be returned")
     db:close()
 
     local path = os.tmpname()

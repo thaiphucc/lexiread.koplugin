@@ -376,5 +376,72 @@ do
     assert(shown.text:find("Choose a definition dictionary", 1, true), shown.text)
 end
 
+do
+    local event = {
+        id = 51, book_title = "Book", excerpt = "The canoe rested on the bank beside the water.",
+        looked_up_at = os.time{ year = 2026, month = 12, day = 8, hour = 22, min = 0 },
+    }
+    local db = {
+        lookupSense = function(_, event_id, preferred)
+            assert(event_id == 51 and preferred == "en-en")
+            return "sloping land beside a river <shore>"
+        end,
+    }
+    local setting = 1
+    local plugin = {
+        database = function() return db end,
+        setting = function(_, key, default)
+            return key == "contextual_sense" and setting or default
+        end,
+        hintDictionary = function() return "en-en" end,
+        run = function(_, action) return action() end,
+    }
+    Library.showLookupContext(plugin, event)
+    assert(not shown.text:find("Sense in this lookup", 1, true),
+        "Contextual sense must stay hidden while Off")
+    setting = 2
+    Library.showLookupContext(plugin, event)
+    assert(shown.text:find("Sense in this lookup", 1, true), shown.text)
+    assert(shown.text:find("sloping land beside a river &lt;shore&gt;", 1, true), shown.text)
+end
+
+do
+    local now = os.time{ year = 2026, month = 12, day = 8, hour = 22, min = 0 }
+    local db = {
+        getWord = function()
+            return { key = "bank", label = "bank", status = "tracked",
+                lookup_count = 4, last_lookup = now, first_lookup = now }
+        end,
+        bestDefinition = function() return "A bank definition.", "en-en" end,
+        latestLookupSense = function(_, key, preferred)
+            assert(key == "bank" and preferred == "en-en")
+            return "sloping land beside water <bank>"
+        end,
+        latestExcerpt = function() return "The bank was steep." end,
+        bookCount = function() return 1 end,
+        getSetting = function(_, key) return key == "lookup_threshold" and 3 or nil end,
+    }
+    local function profilePlugin(setting)
+        return {
+            database = function() return db end,
+            setting = function(_, key, default)
+                return key == "contextual_sense" and setting or default
+            end,
+            hintDictionary = function() return "en-en" end,
+            hintFor = function() return nil end,
+            run = function(_, action) return action() end,
+            notify = function() end,
+            updateMark = function() end,
+            createCards = function() end,
+        }
+    end
+    Library.showProfile(profilePlugin(1), "bank")
+    assert(not shown.text:find("Sense in latest lookup", 1, true),
+        "Profile must not show contextual sense when setting is Off")
+    Library.showProfile(profilePlugin(2), "bank")
+    assert(shown.text:find("Sense in latest lookup", 1, true), shown.text)
+    assert(shown.text:find("sloping land beside water &lt;bank&gt;", 1, true), shown.text)
+end
+
 for _, name in ipairs(modules) do package.loaded[name] = saved[name] end
 print("Library tests passed")

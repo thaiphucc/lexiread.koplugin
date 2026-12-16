@@ -81,6 +81,19 @@ local function bookTitle(event)
     return event.book_title and event.book_title ~= "" and event.book_title or _("Unknown book")
 end
 
+local function contextualSenseEnabled(plugin)
+    return plugin.setting and Navigation.contextual_sense_enabled(plugin:setting("contextual_sense", 1))
+end
+
+local function contextualSenseForEvent(plugin, event)
+    if not contextualSenseEnabled(plugin) or not event or not event.id then return nil end
+    local db = plugin:database()
+    if not db or not db.lookupSense then return nil end
+    local preferred = plugin.hintDictionary and plugin:hintDictionary() or nil
+    local sense = db:lookupSense(event.id, preferred)
+    if type(sense) == "string" and sense ~= "" then return sense end
+end
+
 local function holdItem(_, item)
     return Help.onMenuHold(item)
 end
@@ -130,6 +143,11 @@ local function showLookupContext(plugin, event, cancel_label, show_actions, clos
     end
     if event.source == "history" then
         sections[#sections + 1] = RichText.meta(_("Imported history"))
+    end
+    local contextual_sense = contextualSenseForEvent(plugin, event)
+    if contextual_sense then
+        sections[#sections + 1] = RichText.heading(_("Sense in this lookup"))
+        sections[#sections + 1] = "<p>" .. RichText.paragraph(contextual_sense) .. "</p>"
     end
     sections[#sections + 1] = RichText.heading(_("Reading context"))
     if event.excerpt and event.excerpt ~= "" then
@@ -269,6 +287,10 @@ function Library.showProfile(plugin, key, on_change, options)
     }
     local hint_source = plugin:hintDictionary()
     local definition = db:bestDefinition(key, hint_source)
+    local contextual_sense
+    if contextualSenseEnabled(plugin) and db.latestLookupSense then
+        contextual_sense = db:latestLookupSense(key, hint_source)
+    end
     local saved_excerpt, excerpt_time = db:latestExcerpt(key)
     local excerpt = Context.markFragment(Context.sentence(saved_excerpt, word.label))
     local threshold = db:getSetting("lookup_threshold") or 3
@@ -301,6 +323,10 @@ function Library.showProfile(plugin, key, on_change, options)
         "<p>" .. RichText.paragraph(definition and shorten(definition, 240)
             or _("No definition saved yet")) .. "</p>",
     }
+    if type(contextual_sense) == "string" and contextual_sense ~= "" then
+        sections[#sections + 1] = RichText.heading(_("Sense in latest lookup"))
+        sections[#sections + 1] = "<p>" .. RichText.paragraph(contextual_sense) .. "</p>"
+    end
     if hint_note then
         sections[#sections + 1] = '<p style="' .. RichText.META_STYLE .. '; margin: 0 0 0.8em"><strong>'
             .. RichText.escape(_("Word Wise")) .. "</strong> · "

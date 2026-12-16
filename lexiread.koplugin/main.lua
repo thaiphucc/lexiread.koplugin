@@ -226,13 +226,15 @@ function LexiRead:cacheDefinition(word, results, lookup_context)
         local store = self:database()
         if not store:getWord(key) then return end
         local saved = false
+        local contextual_enabled = Navigation.contextual_sense_enabled(
+            self:setting("contextual_sense", 1))
         for _, source in ipairs(self:definitionSources(true)) do
             local definition, hint, entry = Definitions.find(results, source, word)
             if definition then
                 store:saveDefinition(key, source, definition, hint, entry)
                 saved = true
             end
-            if lookup_context and lookup_context.id and lookup_context.key == key
+            if contextual_enabled and lookup_context and lookup_context.id and lookup_context.key == key
                 and type(lookup_context.excerpt) == "string" and lookup_context.excerpt ~= "" then
                 local ok, sense = pcall(Definitions.selectSense, results, source, word,
                     lookup_context.excerpt)
@@ -1057,6 +1059,7 @@ function LexiRead:menuState()
         auto_hint_include_specialist = auto.include_specialist,
         auto_line_density = auto.line_density_index,
         auto_hint_selection = auto.selection_index,
+        contextual_sense = self:setting("contextual_sense", 1),
         word_labels_available = self:wordLabelsAvailable(),
         history_imported = self:setting("history_imported", 0) == 1,
     }
@@ -1083,6 +1086,7 @@ function LexiRead:wordwiseSettingsState()
         auto_hint_include_specialist = auto.include_specialist,
         auto_line_density = auto.line_density_index,
         auto_hint_selection = auto.selection_index,
+        contextual_sense = self:setting("contextual_sense", 1),
         word_labels_available = self:wordLabelsAvailable(),
     }
 end

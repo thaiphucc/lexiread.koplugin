@@ -32,6 +32,11 @@ Navigation.OPTIONS = {
         { label = _("Custom profile"), value = "custom" },
         default = 1,
     },
+    contextual_sense = {
+        { label = _("Off"), value = "off" },
+        { label = _("Show in lookup details"), value = "on" },
+        default = 1,
+    },
     review_new_per_day = {
         { label = _("Off"), value = 0 },
         { label = "1", value = 1 },
@@ -125,6 +130,10 @@ function Navigation.option(key, index)
     return options[index] or options[options.default]
 end
 
+function Navigation.contextual_sense_enabled(index)
+    return Navigation.option("contextual_sense", index).value == "on"
+end
+
 function Navigation.hint_spacing(index)
     return Navigation.HINT_SPACING[index] or Navigation.HINT_SPACING[Navigation.DEFAULT_HINT_SPACING]
 end
@@ -163,7 +172,8 @@ end
 function Navigation.wordwise_enabled(state, id)
     if id == "book_line_spacing" then return state.book_line_spacing ~= nil end
     if id == "show_wordwise" or id == "dictionary" or id == "resume"
-        or id == "definitions" or id == "marks" or id == "auto" then return true end
+        or id == "definitions" or id == "marks" or id == "auto"
+        or id == "contextual_sense" then return true end
     if (state.overlay_enabled or 1) == 0 then return false end
     local dictionary = state.dictionary or ""
     if id == "show_hints" then return dictionary ~= "" end
@@ -277,6 +287,11 @@ local function wordwise_rows(state)
         {
             id = "definitions", text = _("Definitions on page"),
             mandatory = Navigation.wordwise_group_state(state, "definitions"), children = definitions,
+        },
+        {
+            id = "contextual_sense", text = _("Contextual sense"),
+            mandatory = Navigation.option("contextual_sense", state.contextual_sense).label,
+            help_text = _("Show the dictionary sense chosen from the sentence where you looked up a word. Off keeps word-level definitions only. A missing or uncertain sense falls back to the normal definition."),
         },
         {
             id = "marks", text = _("Word marks"),
