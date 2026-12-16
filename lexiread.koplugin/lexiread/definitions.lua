@@ -274,7 +274,7 @@ function Definitions.find(results, source, word)
 end
 
 -- Return valid gloss candidates. `id` is only a response-local addressing
--- token; `content_id` is the portable content identity for the same gloss.
+-- token and must not be persisted as a stable sense identity.
 -- This mirrors find() headword ranking but does not change its selection.
 function Definitions.senses(results, source, word)
     local matching = {}
@@ -305,7 +305,6 @@ function Definitions.senses(results, source, word)
                 if text then
                     candidates[#candidates + 1] = {
                         id = tostring(source) .. ":" .. tostring(item.index) .. ":" .. tostring(line_index),
-                        content_id = tostring(source) .. "\n" .. text,
                         text = text,
                     }
                 end

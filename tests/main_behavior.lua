@@ -206,10 +206,14 @@ local alias_hint, alias_source = plugin:hintFor("insulated")
 assert(plugin:autoHintFor("rip"))
 assert(not plugin.auto_hints.lookup("rip", "RIP"), "An initialism must not get the common-word hint")
 do
-    local dictionary = {
+    local native = { dict = "en-en", definition = "another entry" }
+    local dictionary
+    dictionary = {
         enabled_dict_names = { "en-en" },
         addToDictButtons = function() end,
-        onLookupWord = function() end,
+        onLookupWord = function(_, word)
+            return dictionary:showDict(word, { native })
+        end,
         showDict = function(_, word, results)
             return { word = word, results = results }
         end,
@@ -218,7 +222,6 @@ do
     local captured_context
     plugin.cacheDefinition = function(_, _, _, context) captured_context = context end
     plugin:attachDictionary(dictionary)
-    local native = { dict = "en-en", definition = "another entry" }
     local popup = dictionary:showDict("May", { native })
     assert(popup.results[1].dict == "lexiread-hints"
         and popup.results[1].definition == "the month between April and June",
@@ -236,6 +239,26 @@ do
         "Popup lookup must receive the current lookup event context")
     assert(plugin.current_lookup_event == nil,
         "The occurrence context must be consumed once by the popup")
+    captured_context = nil
+    plugin.current_lookup_event = { id = 89, key = "may", excerpt = "stale", inline = false }
+    dictionary:onLookupWord("May", true, nil)
+    assert(captured_context == nil and plugin.current_lookup_event == nil,
+        "A stale selection context must be cleared even without a popup")
+    captured_context = nil
+    local old_create, old_update = plugin.createCards, plugin.updateMark
+    local old_record = store.recordReadingLookup
+    plugin.createCards = function() end
+    plugin.updateMark = function() end
+    store.recordReadingLookup = function() return 91 end
+    plugin:trackLookup({ word = "May", excerpt = "The month began." }, true)
+    assert(plugin.current_lookup_event and plugin.current_lookup_event.inline)
+    dictionary:onLookupWord("May", true, nil)
+    assert(captured_context and captured_context.id == 91
+        and captured_context.excerpt == "The month began.",
+        "Inline lookup must keep and consume its own occurrence context")
+    assert(plugin.current_lookup_event == nil)
+    plugin.createCards, plugin.updateMark = old_create, old_update
+    store.recordReadingLookup = old_record
     plugin.cacheDefinition = nil
 end
 assert(alias_hint == "cover to block heat or sound" and alias_source == "lexiread-hints",

@@ -1,5 +1,6 @@
 local sqlite = require("lua-ljsqlite3/init")
 local Store = require("lexiread/store")
+local Definitions = require("lexiread/definitions")
 
 local function lookup(db, word, time, path, title, chapter, excerpt)
     assert(db:recordReadingLookup{
@@ -262,10 +263,19 @@ local function testLookupSenses()
         excerpt = "The financial institution approved the loan.",
     }
     assert(type(first) == "number" and type(second) == "number" and first ~= second)
-    assert(db:saveLookupSense(first, "WordNet Test", "sloping land beside a body of water"))
-    assert(db:saveLookupSense(second, "WordNet Test", "a financial institution that accepts deposits"))
-    assert(db:lookupSense(first) == "sloping land beside a body of water")
-    assert(db:lookupSense(second) == "a financial institution that accepts deposits")
+    local rows = {{
+        dict = "WordNet Test", word = "bank",
+        definition = "\nbank\n    n 1: sloping land beside a body of water;\n"
+            .. "    2: a financial institution that accepts deposits\n",
+    }}
+    local land = assert(Definitions.selectSense(rows, "WordNet Test", "bank",
+        "The canoe rested on the bank beside the water."))
+    local finance = assert(Definitions.selectSense(rows, "WordNet Test", "bank",
+        "The financial institution approved the loan."))
+    assert(db:saveLookupSense(first, "WordNet Test", land.text))
+    assert(db:saveLookupSense(second, "WordNet Test", finance.text))
+    assert(db:lookupSense(first) == land.text)
+    assert(db:lookupSense(second) == finance.text)
     assert(db:saveLookupSense(first, "Second Dictionary", "shore"))
     local preferred_sense, preferred_dictionary = db:lookupSense(first, "Second Dictionary")
     assert(preferred_sense == "shore" and preferred_dictionary == "Second Dictionary")
@@ -276,6 +286,9 @@ local function testLookupSenses()
         "Occurrence sense must not write the word-level definition")
     db:saveDefinition("bank", "WordNet Test", "word-level definition", "word-level hint")
     assert(db:wordDefinition("bank", "WordNet Test") == "word-level definition")
+    db:write("DELETE FROM lookup_events WHERE id = ?;", first)
+    assert(db:query("SELECT COUNT(*) AS total FROM lookup_senses WHERE event_id = ?;", first)[1].total == 0,
+        "Deleting a lookup event must cascade to its occurrence senses")
     db:close()
 
     local path = os.tmpname()

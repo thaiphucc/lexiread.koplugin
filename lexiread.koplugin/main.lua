@@ -80,8 +80,16 @@ function LexiRead:attachDictionary(dictionary)
     self.original_lookup = dictionary.onLookupWord
     local original = self.original_lookup
     self.lookup_wrapper = function(dict, word, is_sane, boxes, highlight, link, close_callback)
+        if not (self.current_lookup_event and self.current_lookup_event.inline) then
+            self.current_lookup_event = nil
+        end
         self:captureLookup(dict, word, is_sane, highlight, close_callback)
-        return original(dict, word, is_sane, boxes, highlight, link, close_callback)
+        local context = self.current_lookup_event
+        local result = original(dict, word, is_sane, boxes, highlight, link, close_callback)
+        if context and self.current_lookup_event == context then
+            self.current_lookup_event = nil
+        end
+        return result
     end
     dictionary.onLookupWord = self.lookup_wrapper
     if not dictionary.addToDictButtons then return end
@@ -196,13 +204,13 @@ function LexiRead:captureLookup(dictionary, word, is_sane, highlight, close_call
     end)
 end
 
-function LexiRead:trackLookup(event)
+function LexiRead:trackLookup(event, inline)
     local event_id = event and self:database():recordReadingLookup(event)
     if event_id then
         self.popup_key = nil
         local key = Words.key(event.word)
         self.current_lookup_event = {
-            id = event_id, key = key, excerpt = event.excerpt or "",
+            id = event_id, key = key, excerpt = event.excerpt or "", inline = inline and true or false,
         }
         self:createCards(key)
         self:updateMark(key, true)
@@ -473,7 +481,7 @@ function LexiRead:onInlineTap(gesture, hit)
         return true
     end
     self:run(function()
-        self:trackLookup(Lookup.fromInline(self.ui, os.time(), hit))
+        self:trackLookup(Lookup.fromInline(self.ui, os.time(), hit), true)
     end)
     return self.dictionary:onLookupWord(hit.text, true, hit.boxes)
 end
