@@ -85,10 +85,11 @@ function LexiRead:attachDictionary(dictionary)
         end
         self:captureLookup(dict, word, is_sane, highlight, close_callback)
         local context = self.current_lookup_event
-        local result = original(dict, word, is_sane, boxes, highlight, link, close_callback)
+        local ok, result = pcall(original, dict, word, is_sane, boxes, highlight, link, close_callback)
         if context and self.current_lookup_event == context then
             self.current_lookup_event = nil
         end
+        if not ok then error(result, 0) end
         return result
     end
     dictionary.onLookupWord = self.lookup_wrapper

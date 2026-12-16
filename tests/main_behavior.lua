@@ -207,11 +207,13 @@ assert(plugin:autoHintFor("rip"))
 assert(not plugin.auto_hints.lookup("rip", "RIP"), "An initialism must not get the common-word hint")
 do
     local native = { dict = "en-en", definition = "another entry" }
+    local fail_lookup = false
     local dictionary
     dictionary = {
         enabled_dict_names = { "en-en" },
         addToDictButtons = function() end,
         onLookupWord = function(_, word)
+            if fail_lookup then error("lookup failure") end
             return dictionary:showDict(word, { native })
         end,
         showDict = function(_, word, results)
@@ -257,6 +259,14 @@ do
         and captured_context.excerpt == "The month began.",
         "Inline lookup must keep and consume its own occurrence context")
     assert(plugin.current_lookup_event == nil)
+    store.recordReadingLookup = function() return 92 end
+    plugin:trackLookup({ word = "May", excerpt = "The month began." }, true)
+    fail_lookup = true
+    local ok, err = pcall(dictionary.onLookupWord, dictionary, "May", true, nil)
+    fail_lookup = false
+    assert(not ok and tostring(err):find("lookup failure", 1, true))
+    assert(plugin.current_lookup_event == nil,
+        "An exception from the original lookup must clear the occurrence context")
     plugin.createCards, plugin.updateMark = old_create, old_update
     store.recordReadingLookup = old_record
     plugin.cacheDefinition = nil
