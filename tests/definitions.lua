@@ -160,12 +160,27 @@ do
         "The financial institution approved the loan."))
     assert(finance.id == senses[2].id and finance.text:find("financial institution", 1, true))
     assert(Definitions.selectSense(rows, "WordNet Test", "bank", "") == nil)
-    assert(Definitions.selectSense(rows, "WordNet Test", "bank",
-        "They sat on the bank beside the river.") == nil,
-        "Quoted examples are not scored in this Lesk slice")
+    local river = assert(Definitions.selectSense(rows, "WordNet Test", "bank",
+        "They sat on the bank beside the river."),
+        "Quoted example evidence must resolve river context")
+    assert(river.text:find("sloping land", 1, true))
     assert(Definitions.selectSense(rows, "WordNet Test", "bank", "The bank was there.") == nil)
     assert(Definitions.find(rows, "WordNet Test", "bank") ~= nil,
         "Adding sense extraction must not change find()")
+end
+
+do
+    local rows = {{
+        dict = "Test", word = "date",
+        definition = "\ndate\n    1: escort — a participant in a date\n"
+            .. '       "his date never stopped talking"\n'
+            .. "    2: the specified day of the month\n"
+            .. '       "what is the date today?"\n',
+    }}
+    local senses = Definitions.senses(rows, "Test", "date")
+    local escort = assert(Definitions.selectSense(rows, "Test", "date",
+        "He went on a date with his escort."))
+    assert(escort.text == "a participant in a date" and #senses >= 2)
 end
 
 assert(not find({ { dict = "Shorter Oxford", word = "argument", definition = "argument..." } }, "Shorter Oxford", "argument"),

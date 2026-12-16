@@ -62,6 +62,15 @@ function Wsd.rank(candidates, context, word)
     for index, candidate in ipairs(candidates or {}) do
         local text = candidateText(candidate)
         local candidate_tokens = Wsd.tokens(text, word)
+        if type(candidate) == "table" and candidate.evidence then
+            local evidence = type(candidate.evidence) == "table" and candidate.evidence
+                or { candidate.evidence }
+            for _, part in ipairs(evidence) do
+                for token, count in pairs(Wsd.tokens(part, word)) do
+                    candidate_tokens[token] = (candidate_tokens[token] or 0) + count
+                end
+            end
+        end
         local matched, score = {}, 0
         for token in pairs(candidate_tokens) do
             if context_tokens[token] then

@@ -139,12 +139,15 @@ local function gloss(line, word)
     local text = stripPreamble(line)
     if text == "" or text:match("^[“\"]") then return end
     if text:match("^/.-/$") or text:match("^%[.-%]$") then return end
+    local synonym
     local before, after = text:match("^(.-)%s+—%s+(.+)$")
     if before and before ~= "" and not before:find("[%?!]") and not before:find("%.[%s%)]") then
+        synonym = before
         text = after
     end
     before, after = text:match("^(.-)%s+%-%-%s+(.+)$")
     if before and before ~= "" and not before:find("[%?!]") and not before:find("%.[%s%)]") then
+        synonym = synonym or before
         text = after
     end
     text = text:gsub(';%s*".*$', "")
@@ -166,7 +169,7 @@ local function gloss(line, word)
     text = text:gsub("[;:]+$", "")
     if POS[text:lower():gsub("%.", "")] then return end
     if HintQuality.code(word, text) then return end
-    return text
+    return text, synonym
 end
 
 local function fieldLine(line)
@@ -203,7 +206,7 @@ local function appendLogical(lines, current, line)
     return line
 end
 
-local function linesFor(text, word)
+local function linesFor(text, word, include_examples)
     local lines = {}
     local depth = 0
     local current = ""
@@ -220,7 +223,7 @@ local function linesFor(text, word)
                 depth = delta
             elseif not line:match("^%[.-%]$]")
                 and not line:match("^%{.-%}$")
-                and not line:match("^[“\"]")
+                and (include_examples or not line:match("^[“\"]"))
                 and not line:find("\\", 1, true)
                 and Words.key(line) ~= Words.key(word) then
                 current = appendLogical(lines, current, line)
@@ -258,7 +261,8 @@ function Definitions.find(results, source, word)
             entries[#entries + 1] = entry
             if not hint then
                 for _, line in ipairs(linesFor(entry, word)) do
-                    local candidate_gloss = validDefinition(gloss(line, word), word)
+                    local raw_gloss = gloss(line, word)
+                    local candidate_gloss = validDefinition(raw_gloss, word)
                     if candidate_gloss then
                         hint = conciseHint(candidate_gloss, word)
                         if hint or not definition then definition = shorten(candidate_gloss, 1600) end
@@ -299,14 +303,22 @@ function Definitions.senses(results, source, word)
         if not seen[entry] then
             seen[entry] = true
             local line_index = 0
-            for _, line in ipairs(linesFor(entry, word)) do
+            local last_candidate
+            for _, line in ipairs(linesFor(entry, word, true)) do
                 line_index = line_index + 1
-                local text = validDefinition(gloss(line, word), word)
+                local candidate_gloss, synonym = gloss(line, word)
+                local text = validDefinition(candidate_gloss, word)
                 if text then
-                    candidates[#candidates + 1] = {
+                    local candidate = {
                         id = tostring(source) .. ":" .. tostring(item.index) .. ":" .. tostring(line_index),
                         text = text,
                     }
+                    if synonym and synonym ~= "" then candidate.evidence = { synonym } end
+                    candidates[#candidates + 1] = candidate
+                    last_candidate = candidate
+                elseif last_candidate and line:match("^[“\"]") then
+                    last_candidate.evidence = last_candidate.evidence or {}
+                    last_candidate.evidence[#last_candidate.evidence + 1] = line
                 end
             end
         end

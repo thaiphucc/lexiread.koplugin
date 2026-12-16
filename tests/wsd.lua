@@ -39,5 +39,13 @@ assert(ranked[1].id == "m:1:1" and ranked[1].score == 1)
 assert(ranked[2].id == nil and ranked[2].score == 0)
 assert(Wsd.choose({ "a reason for a claim / a disagreement" }, "claim", "argument").score == 1,
     "Slash text is scored as one candidate, not split into senses")
+local evidence_candidates = {
+    { id = "day", text = "the specified day of the month" },
+    { id = "escort", text = "a participant in a date", evidence = { "escort" } },
+}
+local evidence_match = assert(Wsd.choose(evidence_candidates,
+    "They went on a date with her escort.", "date"))
+assert(evidence_match.id == "escort" and evidence_match.matched[1] == "escort",
+    "Synonym evidence must contribute to sense scoring")
 
 print("WSD tests passed")
