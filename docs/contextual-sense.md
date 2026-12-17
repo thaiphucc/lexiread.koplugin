@@ -37,10 +37,12 @@ A correct sense can be missed when it shares no content words with the
 sentence, or when two senses tie. Treat the displayed sense as a reading aid,
 not an authoritative dictionary judgment. In a small local probe with 20
 manually chosen contexts from a real `en-en` StarDict dictionary, the selector
-chose 16 guesses, left 4 fallbacks, and made 0 wrong selections. A second
-33-context probe over 17 other ambiguous words chose 25 senses, left 8
-fallbacks, and made 0 wrong selections. Both are manual sanity probes, not
-statistically adequate benchmarks.
+chose 16 guesses, left 4 fallbacks, and made 0 wrong selections. One case
+(`bass`, fish context) had no fish sense in the returned dictionary entry, so
+the evaluable subset was 16/19 correct with 3 fallbacks. A second 33-context
+probe over 17 other ambiguous words chose 25 senses, left 8 fallbacks, and made
+0 wrong selections. Both are manual sanity probes, not statistically adequate
+benchmarks.
 
 ## Local data
 
