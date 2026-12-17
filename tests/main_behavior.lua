@@ -208,12 +208,14 @@ assert(not plugin.auto_hints.lookup("rip", "RIP"), "An initialism must not get t
 do
     local native = { dict = "en-en", definition = "another entry" }
     local fail_lookup = false
+    local defer_lookup = false
     local dictionary
     dictionary = {
         enabled_dict_names = { "en-en" },
         addToDictButtons = function() end,
         onLookupWord = function(_, word)
             if fail_lookup then error("lookup failure") end
+            if defer_lookup then return true end
             return dictionary:showDict(word, { native })
         end,
         showDict = function(_, word, results)
@@ -267,6 +269,49 @@ do
     assert(not ok and tostring(err):find("lookup failure", 1, true))
     assert(plugin.current_lookup_event == nil,
         "An exception from the original lookup must clear the occurrence context")
+
+    local Lookup = require("lexiread/lookup")
+    local old_from_selection = Lookup.fromSelection
+    local old_ui = plugin.ui
+    Lookup.fromSelection = function()
+        return {
+            word = "May", time = 120, path = "/b.epub", title = "Book",
+            excerpt = "The month began.",
+        }
+    end
+    local highlight = {}
+    plugin.ui = { highlight = highlight, document = { file = "/b.epub" },
+        doc_props = { display_title = "Book" } }
+    store.recordReadingLookup = function() return 96 end
+    defer_lookup = true
+    captured_context = nil
+    dictionary:onLookupWord("May", true, nil, highlight)
+    assert(captured_context == nil and plugin.current_lookup_event
+        and plugin.current_lookup_event.id == 96,
+        "An async lookup must keep occurrence context until showDict")
+    dictionary:showDict("May", { native })
+    assert(captured_context and captured_context.id == 96,
+        "Deferred showDict must consume the async lookup context")
+    assert(plugin.current_lookup_event == nil,
+        "Deferred showDict must consume the occurrence context once")
+
+    defer_lookup = false
+    captured_context = "sentinel"
+    plugin.current_lookup_event = {
+        id = 97, key = "may", excerpt = "old", inline = false, fresh = false,
+    }
+    dictionary:onLookupWord("May", true, nil)
+    assert(captured_context == nil and plugin.current_lookup_event == nil,
+        "A stale pending context must be cleared before the next lookup")
+    captured_context = "sentinel"
+    plugin.current_lookup_event = {
+        id = 99, key = "may", excerpt = "old inline", inline = true,
+    }
+    dictionary:onLookupWord("May", true, nil)
+    assert(captured_context == nil and plugin.current_lookup_event == nil,
+        "A stale inline context must not leak into another lookup")
+    Lookup.fromSelection = old_from_selection
+    plugin.ui = old_ui
     plugin.createCards, plugin.updateMark = old_create, old_update
     store.recordReadingLookup = old_record
     plugin.cacheDefinition = nil

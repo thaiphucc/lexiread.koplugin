@@ -37,6 +37,11 @@ local STYLES = { _("Underline"), _("Dotted underline"), _("Gray highlight") }
 local STYLE_IDS = { "underline", "dotted", "gray" }
 local HINT_POSITIONS = { "above", "below" }
 
+local function sameLookupWord(a, b)
+    return a ~= nil and b ~= nil
+        and (a == b or tostring(a):lower() == tostring(b):lower())
+end
+
 function LexiRead:notify(message, timeout)
     UIManager:show(InfoMessage:new{ text = message, timeout = timeout })
 end
@@ -80,16 +85,31 @@ function LexiRead:attachDictionary(dictionary)
     self.original_lookup = dictionary.onLookupWord
     local original = self.original_lookup
     self.lookup_wrapper = function(dict, word, is_sane, boxes, highlight, link, close_callback)
-        if not (self.current_lookup_event and self.current_lookup_event.inline) then
-            self.current_lookup_event = nil
+        local pending = self.current_lookup_event
+        if pending then
+            -- onInlineTap() arms one inline context immediately before calling
+            -- onLookupWord(). Other pending contexts are stale from a lookup
+            -- that returned without opening a popup, or from a new lookup
+            -- replacing an older one.
+            if pending.inline and pending.fresh then
+                pending.fresh = nil
+            else
+                self.current_lookup_event = nil
+            end
         end
         self:captureLookup(dict, word, is_sane, highlight, close_callback)
         local context = self.current_lookup_event
         local ok, result = pcall(original, dict, word, is_sane, boxes, highlight, link, close_callback)
-        if context and self.current_lookup_event == context then
-            self.current_lookup_event = nil
+        if not ok then
+            if context and self.current_lookup_event == context then
+                self.current_lookup_event = nil
+            end
+            error(result, 0)
         end
-        if not ok then error(result, 0) end
+        -- KOReader's dictionary lookup yields through Trapper before it calls
+        -- showDict(), so the context must survive this return. showDict()
+        -- consumes it for the matching word; a later lookup clears it if the
+        -- original lookup never opened a popup.
         return result
     end
     dictionary.onLookupWord = self.lookup_wrapper
@@ -108,7 +128,11 @@ function LexiRead:attachDictionary(dictionary)
                 results = amended
             end
             local lookup_context = self.current_lookup_event
-            self.current_lookup_event = nil
+            if lookup_context and sameLookupWord(lookup_context.key, Words.key(word)) then
+                self.current_lookup_event = nil
+            else
+                lookup_context = nil
+            end
             self:cacheDefinition(word, results, lookup_context)
             local lookup_word = { word = word }
             self.count_button.text_func = function()
@@ -212,6 +236,7 @@ function LexiRead:trackLookup(event, inline)
         local key = Words.key(event.word)
         self.current_lookup_event = {
             id = event_id, key = key, excerpt = event.excerpt or "", inline = inline and true or false,
+            fresh = inline and true or false,
         }
         self:createCards(key)
         self:updateMark(key, true)
@@ -234,7 +259,8 @@ function LexiRead:cacheDefinition(word, results, lookup_context)
                 store:saveDefinition(key, source, definition, hint, entry)
                 saved = true
             end
-            if contextual_enabled and lookup_context and lookup_context.id and lookup_context.key == key
+            if contextual_enabled and lookup_context and lookup_context.id
+                and sameLookupWord(lookup_context.key, key)
                 and type(lookup_context.excerpt) == "string" and lookup_context.excerpt ~= "" then
                 local ok, sense = pcall(Definitions.selectSense, results, source, word,
                     lookup_context.excerpt)
