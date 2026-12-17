@@ -557,6 +557,20 @@ local function run()
         coroutine.yield(0.2)
         UIManager:forceRePaint()
         screenshot("12-word-wise-root")
+        assert(plugin:setting("contextual_sense", 1) == 1, "Contextual sense must default to Off")
+        local contextual = assert(rowFor(main_menu.item_table, "contextual_sense"),
+            "Contextual sense settings missing")
+        main_menu:onMenuSelect(contextual)
+        assert(rowFor(main_menu.item_table, _("Off")), "Contextual sense Off option missing")
+        local contextual_on = assert(rowFor(main_menu.item_table, _("Show in lookup details")),
+            "Contextual sense On option missing")
+        contextual_on.callback()
+        assert(plugin:setting("contextual_sense") == 2,
+            "Native contextual sense selection must resolve its index")
+        screenshot("12-contextual-sense-menu")
+        assert(rowFor(main_menu.item_table, _("Off"))).callback()
+        assert(plugin:setting("contextual_sense") == 1, "Contextual sense must restore Off")
+        main_menu:backToUpperMenu()
         local definitions = nil
         for _, item in ipairs(main_menu.item_table) do
             if item.text == "Definitions on page" then definitions = item end
