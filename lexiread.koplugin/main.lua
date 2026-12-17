@@ -44,22 +44,16 @@ end
 
 local LOOKUP_CONTEXT_LIMIT = 8
 
-local function rememberLookupContext(plugin, context, boxes)
+local function rememberLookupContext(plugin, context, boxes, token)
     if not context then return end
     local pending = plugin.pending_lookup_contexts
     if not pending then
         pending = {}
         plugin.pending_lookup_contexts = pending
     end
-    if boxes ~= nil then
-        for index = #pending, 1, -1 do
-            local entry = pending[index]
-            if entry.boxes == boxes and sameLookupWord(entry.word_key, context.key) then
-                table.remove(pending, index)
-            end
-        end
-    end
-    pending[#pending + 1] = { context = context, word_key = context.key, boxes = boxes }
+    pending[#pending + 1] = {
+        context = context, word_key = context.key, boxes = boxes, token = token,
+    }
     while #pending > LOOKUP_CONTEXT_LIMIT do table.remove(pending, 1) end
 end
 
@@ -74,30 +68,42 @@ local function forgetLookupContext(plugin, context)
     if plugin.current_lookup_event == context then plugin.current_lookup_event = nil end
 end
 
-local function takeLookupContext(plugin, word, boxes)
+local function takeLookupContext(plugin, word, boxes, token)
     local word_key = Words.key(word)
     local pending = plugin.pending_lookup_contexts
     local context
     if pending then
-        for index = 1, #pending do
-            local entry = pending[index]
-            if sameLookupWord(entry.word_key, word_key)
-                and ((boxes ~= nil and entry.boxes == boxes)
-                    or (boxes == nil and entry.boxes == nil)) then
-                context = entry.context
-                table.remove(pending, index)
-                break
+        if token ~= nil then
+            for index = 1, #pending do
+                local entry = pending[index]
+                if entry.token == token then
+                    if sameLookupWord(entry.word_key, word_key) then context = entry.context end
+                    table.remove(pending, index)
+                    break
+                end
+            end
+        else
+            -- Legacy/direct showDict call without an invocation token: accept
+            -- only a unique match; ambiguous reused tokens must fall back.
+            local matches = {}
+            for index = 1, #pending do
+                local entry = pending[index]
+                if sameLookupWord(entry.word_key, word_key)
+                    and ((boxes ~= nil and entry.boxes == boxes)
+                        or (boxes == nil and entry.boxes == nil)) then
+                    matches[#matches + 1] = index
+                end
+            end
+            if #matches == 1 then
+                context = pending[matches[1]].context
+                table.remove(pending, matches[1])
             end
         end
     end
-    if not context and boxes == nil and plugin.current_lookup_event
+    if not context and token == nil and boxes == nil and #(pending or {}) == 0
+        and plugin.current_lookup_event
         and sameLookupWord(plugin.current_lookup_event.key, word_key) then
         context = plugin.current_lookup_event
-        if pending then
-            for index = #pending, 1, -1 do
-                if pending[index].context == context then table.remove(pending, index) end
-            end
-        end
     end
     if plugin.current_lookup_event == context then plugin.current_lookup_event = nil end
     return context
@@ -160,11 +166,16 @@ function LexiRead:attachDictionary(dictionary)
         end
         self:captureLookup(dict, word, is_sane, highlight, close_callback)
         local context = self.current_lookup_event or inline_context
+        local wrapped_close = close_callback
         if context then
             self.current_lookup_event = context
-            rememberLookupContext(self, context, boxes)
+            wrapped_close = function(...)
+                forgetLookupContext(self, context)
+                if close_callback then return close_callback(...) end
+            end
+            rememberLookupContext(self, context, boxes, wrapped_close)
         end
-        local ok, result = pcall(original, dict, word, is_sane, boxes, highlight, link, close_callback)
+        local ok, result = pcall(original, dict, word, is_sane, boxes, highlight, link, wrapped_close)
         if not ok then
             forgetLookupContext(self, context)
             error(result, 0)
@@ -179,7 +190,7 @@ function LexiRead:attachDictionary(dictionary)
     self.original_show_dict = dictionary.showDict
     local show_dict = self.original_show_dict
     if show_dict then
-        self.show_wrapper = function(dict, word, results, boxes, ...)
+        self.show_wrapper = function(dict, word, results, boxes, link, close_callback)
             Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID, UNKNOWN_BUTTON_ID)
             local is_case_alias, case_hint = Words.caseHint(word)
             if is_case_alias and case_hint then
@@ -189,7 +200,7 @@ function LexiRead:attachDictionary(dictionary)
                 for _, result in ipairs(results or {}) do amended[#amended + 1] = result end
                 results = amended
             end
-            local lookup_context = takeLookupContext(self, word, boxes)
+            local lookup_context = takeLookupContext(self, word, boxes, close_callback)
             self:cacheDefinition(word, results, lookup_context)
             local lookup_word = { word = word }
             self.count_button.text_func = function()
@@ -197,7 +208,7 @@ function LexiRead:attachDictionary(dictionary)
                 local count = row and row.lookup_count or 0
                 return T(N_("Word profile · %1 lookup", "Word profile · %1 lookups", count), count)
             end
-            return show_dict(dict, word, results, boxes, ...)
+            return show_dict(dict, word, results, boxes, link, close_callback)
         end
         dictionary.showDict = self.show_wrapper
     end

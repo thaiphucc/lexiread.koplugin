@@ -209,14 +209,18 @@ do
     local native = { dict = "en-en", definition = "another entry" }
     local fail_lookup = false
     local defer_lookup = false
+    local deferred_close
     local dictionary
     dictionary = {
         enabled_dict_names = { "en-en" },
         addToDictButtons = function() end,
-        onLookupWord = function(_, word)
+        onLookupWord = function(_, word, _, boxes, _, link, close_callback)
             if fail_lookup then error("lookup failure") end
-            if defer_lookup then return true end
-            return dictionary:showDict(word, { native })
+            if defer_lookup then
+                deferred_close = close_callback
+                return true
+            end
+            return dictionary:showDict(word, { native }, boxes, link, close_callback)
         end,
         showDict = function(_, word, results)
             return { word = word, results = results }
@@ -290,7 +294,8 @@ do
     assert(captured_context == nil and plugin.current_lookup_event
         and plugin.current_lookup_event.id == 96,
         "An async lookup must keep occurrence context until showDict")
-    dictionary:showDict("May", { native })
+    local close_96 = deferred_close
+    dictionary:showDict("May", { native }, nil, nil, close_96)
     assert(captured_context and captured_context.id == 96,
         "Deferred showDict must consume the async lookup context")
     assert(plugin.current_lookup_event == nil,
@@ -307,18 +312,20 @@ do
     selection_excerpt = "First context."
     plugin.ui.highlight = highlight_a
     dictionary:onLookupWord("May", true, boxes_a, highlight_a)
+    local close_a = deferred_close
     selection_excerpt = "Second context."
     plugin.ui.highlight = highlight_b
     dictionary:onLookupWord("May", true, boxes_b, highlight_b)
+    local close_b = deferred_close
     assert(plugin.current_lookup_event and plugin.current_lookup_event.id == 102,
         "The newest async lookup context should remain current")
     captured_context = nil
-    dictionary:showDict("May", { native }, boxes_b)
+    dictionary:showDict("May", { native }, boxes_b, nil, close_b)
     assert(captured_context and captured_context.id == 102
         and captured_context.excerpt == "Second context.",
         "An out-of-order result must consume its own lookup context")
     captured_context = nil
-    dictionary:showDict("May", { native }, boxes_a)
+    dictionary:showDict("May", { native }, boxes_a, nil, close_a)
     assert(captured_context and captured_context.id == 101
         and captured_context.excerpt == "First context.",
         "The earlier async result must still consume its own context")
@@ -330,13 +337,26 @@ do
     plugin.ui.highlight = highlight_a
     selection_excerpt = "Cancelled context."
     dictionary:onLookupWord("May", true, shared_boxes, highlight_a)
+    local close_first = deferred_close
     selection_excerpt = "Reused context."
     dictionary:onLookupWord("May", true, shared_boxes, highlight_a)
-    captured_context = nil
+    local close_second = deferred_close
+    captured_context = "sentinel"
     dictionary:showDict("May", { native }, shared_boxes)
+    assert(captured_context == nil,
+        "An ambiguous reused lookup token without invocation token must fall back")
+    captured_context = nil
+    dictionary:showDict("May", { native }, shared_boxes, nil, close_second)
     assert(captured_context and captured_context.id == 105
         and captured_context.excerpt == "Reused context.",
-        "A reused lookup token must consume the newest context")
+        "The second invocation token must consume its own context")
+    captured_context = nil
+    dictionary:showDict("May", { native }, shared_boxes, nil, close_first)
+    assert(captured_context and captured_context.id == 104
+        and captured_context.excerpt == "Cancelled context.",
+        "The first invocation token must still consume its own context")
+    assert(plugin.current_lookup_event == nil,
+        "All reused-token contexts must be consumed")
 
     defer_lookup = false
     captured_context = "sentinel"
