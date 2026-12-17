@@ -28,6 +28,20 @@ local tied = {
 }
 assert(Wsd.choose(tied, "river", "bank") == nil, "A tied score must not guess")
 
+local scaffold = {
+    { id = "a", text = "the bank was there" },
+    { id = "b", text = "the bank does this" },
+}
+assert(Wsd.choose(scaffold, "The bank was there, and it does this.", "bank") == nil,
+    "Stopwords must not become evidence after plural normalization")
+
+local phrasal = {
+    { id = "p", text = "an account held at a bank" },
+    { id = "q", text = "land beside the water" },
+}
+assert(Wsd.choose(phrasal, "He opened a bank account.", "bank account") == nil,
+    "Tokens of a multiword headword must not supply evidence")
+
 local plural = assert(Wsd.choose({ { id = "x", text = "a deposit of money" } },
     "The deposits were counted.", "bank"))
 assert(plural.id == "x" and plural.matched[1] == "deposit",

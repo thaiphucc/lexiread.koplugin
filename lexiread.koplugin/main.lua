@@ -42,6 +42,67 @@ local function sameLookupWord(a, b)
         and (a == b or tostring(a):lower() == tostring(b):lower())
 end
 
+local LOOKUP_CONTEXT_LIMIT = 8
+
+local function rememberLookupContext(plugin, context, boxes)
+    if not context then return end
+    local pending = plugin.pending_lookup_contexts
+    if not pending then
+        pending = {}
+        plugin.pending_lookup_contexts = pending
+    end
+    if boxes ~= nil then
+        for index = #pending, 1, -1 do
+            local entry = pending[index]
+            if entry.boxes == boxes and sameLookupWord(entry.word_key, context.key) then
+                table.remove(pending, index)
+            end
+        end
+    end
+    pending[#pending + 1] = { context = context, word_key = context.key, boxes = boxes }
+    while #pending > LOOKUP_CONTEXT_LIMIT do table.remove(pending, 1) end
+end
+
+local function forgetLookupContext(plugin, context)
+    if not context then return end
+    local pending = plugin.pending_lookup_contexts
+    if pending then
+        for index = #pending, 1, -1 do
+            if pending[index].context == context then table.remove(pending, index) end
+        end
+    end
+    if plugin.current_lookup_event == context then plugin.current_lookup_event = nil end
+end
+
+local function takeLookupContext(plugin, word, boxes)
+    local word_key = Words.key(word)
+    local pending = plugin.pending_lookup_contexts
+    local context
+    if pending then
+        for index = 1, #pending do
+            local entry = pending[index]
+            if sameLookupWord(entry.word_key, word_key)
+                and ((boxes ~= nil and entry.boxes == boxes)
+                    or (boxes == nil and entry.boxes == nil)) then
+                context = entry.context
+                table.remove(pending, index)
+                break
+            end
+        end
+    end
+    if not context and boxes == nil and plugin.current_lookup_event
+        and sameLookupWord(plugin.current_lookup_event.key, word_key) then
+        context = plugin.current_lookup_event
+        if pending then
+            for index = #pending, 1, -1 do
+                if pending[index].context == context then table.remove(pending, index) end
+            end
+        end
+    end
+    if plugin.current_lookup_event == context then plugin.current_lookup_event = nil end
+    return context
+end
+
 function LexiRead:notify(message, timeout)
     UIManager:show(InfoMessage:new{ text = message, timeout = timeout })
 end
@@ -86,30 +147,31 @@ function LexiRead:attachDictionary(dictionary)
     local original = self.original_lookup
     self.lookup_wrapper = function(dict, word, is_sane, boxes, highlight, link, close_callback)
         local pending = self.current_lookup_event
+        local inline_context
         if pending then
             -- onInlineTap() arms one inline context immediately before calling
-            -- onLookupWord(). Other pending contexts are stale from a lookup
-            -- that returned without opening a popup, or from a new lookup
-            -- replacing an older one.
+            -- onLookupWord(). For a selection lookup, preserve any previous
+            -- async context in pending_lookup_contexts and start a fresh one.
             if pending.inline and pending.fresh then
                 pending.fresh = nil
-            else
-                self.current_lookup_event = nil
+                inline_context = pending
             end
+            self.current_lookup_event = nil
         end
         self:captureLookup(dict, word, is_sane, highlight, close_callback)
-        local context = self.current_lookup_event
+        local context = self.current_lookup_event or inline_context
+        if context then
+            self.current_lookup_event = context
+            rememberLookupContext(self, context, boxes)
+        end
         local ok, result = pcall(original, dict, word, is_sane, boxes, highlight, link, close_callback)
         if not ok then
-            if context and self.current_lookup_event == context then
-                self.current_lookup_event = nil
-            end
+            forgetLookupContext(self, context)
             error(result, 0)
         end
         -- KOReader's dictionary lookup yields through Trapper before it calls
-        -- showDict(), so the context must survive this return. showDict()
-        -- consumes it for the matching word; a later lookup clears it if the
-        -- original lookup never opened a popup.
+        -- showDict(), so contexts must survive this return. showDict() consumes
+        -- the matching result token; a later lookup drops stale contexts.
         return result
     end
     dictionary.onLookupWord = self.lookup_wrapper
@@ -117,7 +179,7 @@ function LexiRead:attachDictionary(dictionary)
     self.original_show_dict = dictionary.showDict
     local show_dict = self.original_show_dict
     if show_dict then
-        self.show_wrapper = function(dict, word, results, ...)
+        self.show_wrapper = function(dict, word, results, boxes, ...)
             Compat.keepZenDictionaryButtons(self.ui, BUTTON_ID, KNOWN_BUTTON_ID, UNKNOWN_BUTTON_ID)
             local is_case_alias, case_hint = Words.caseHint(word)
             if is_case_alias and case_hint then
@@ -127,12 +189,7 @@ function LexiRead:attachDictionary(dictionary)
                 for _, result in ipairs(results or {}) do amended[#amended + 1] = result end
                 results = amended
             end
-            local lookup_context = self.current_lookup_event
-            if lookup_context and sameLookupWord(lookup_context.key, Words.key(word)) then
-                self.current_lookup_event = nil
-            else
-                lookup_context = nil
-            end
+            local lookup_context = takeLookupContext(self, word, boxes)
             self:cacheDefinition(word, results, lookup_context)
             local lookup_word = { word = word }
             self.count_button.text_func = function()
@@ -140,7 +197,7 @@ function LexiRead:attachDictionary(dictionary)
                 local count = row and row.lookup_count or 0
                 return T(N_("Word profile · %1 lookup", "Word profile · %1 lookups", count), count)
             end
-            return show_dict(dict, word, results, ...)
+            return show_dict(dict, word, results, boxes, ...)
         end
         dictionary.showDict = self.show_wrapper
     end

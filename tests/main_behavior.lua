@@ -273,10 +273,11 @@ do
     local Lookup = require("lexiread/lookup")
     local old_from_selection = Lookup.fromSelection
     local old_ui = plugin.ui
+    local selection_excerpt = "The month began."
     Lookup.fromSelection = function()
         return {
             word = "May", time = 120, path = "/b.epub", title = "Book",
-            excerpt = "The month began.",
+            excerpt = selection_excerpt,
         }
     end
     local highlight = {}
@@ -294,6 +295,48 @@ do
         "Deferred showDict must consume the async lookup context")
     assert(plugin.current_lookup_event == nil,
         "Deferred showDict must consume the occurrence context once")
+
+    local next_id = 100
+    store.recordReadingLookup = function()
+        next_id = next_id + 1
+        return next_id
+    end
+    defer_lookup = true
+    local boxes_a, boxes_b = {}, {}
+    local highlight_a, highlight_b = {}, {}
+    selection_excerpt = "First context."
+    plugin.ui.highlight = highlight_a
+    dictionary:onLookupWord("May", true, boxes_a, highlight_a)
+    selection_excerpt = "Second context."
+    plugin.ui.highlight = highlight_b
+    dictionary:onLookupWord("May", true, boxes_b, highlight_b)
+    assert(plugin.current_lookup_event and plugin.current_lookup_event.id == 102,
+        "The newest async lookup context should remain current")
+    captured_context = nil
+    dictionary:showDict("May", { native }, boxes_b)
+    assert(captured_context and captured_context.id == 102
+        and captured_context.excerpt == "Second context.",
+        "An out-of-order result must consume its own lookup context")
+    captured_context = nil
+    dictionary:showDict("May", { native }, boxes_a)
+    assert(captured_context and captured_context.id == 101
+        and captured_context.excerpt == "First context.",
+        "The earlier async result must still consume its own context")
+    assert(plugin.current_lookup_event == nil,
+        "All matched async contexts must be consumed")
+
+    local shared_boxes = {}
+    next_id = 103
+    plugin.ui.highlight = highlight_a
+    selection_excerpt = "Cancelled context."
+    dictionary:onLookupWord("May", true, shared_boxes, highlight_a)
+    selection_excerpt = "Reused context."
+    dictionary:onLookupWord("May", true, shared_boxes, highlight_a)
+    captured_context = nil
+    dictionary:showDict("May", { native }, shared_boxes)
+    assert(captured_context and captured_context.id == 105
+        and captured_context.excerpt == "Reused context.",
+        "A reused lookup token must consume the newest context")
 
     defer_lookup = false
     captured_context = "sentinel"

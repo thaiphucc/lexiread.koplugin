@@ -28,9 +28,11 @@ local STOPWORDS = {
 local function normalizeToken(token)
     token = token:lower():gsub("’", "'")
     token = token:gsub("'s$", ""):gsub("^'+", ""):gsub("'+$", "")
+    if STOPWORDS[token] then return "" end
     -- Only strip a plain plural ending; avoid guesses such as "houses" -> "hous".
     if #token > 3 and token:sub(-1) == "s" and token:sub(-2) ~= "ss" and token:sub(-2) ~= "us" then
         token = token:sub(1, -2)
+        if STOPWORDS[token] then return "" end
     end
     return token
 end
@@ -42,11 +44,17 @@ end
 
 function Wsd.tokens(text, word)
     local counts = {}
-    local skip = type(word) == "string" and normalizeToken(word) or nil
+    local skip = {}
+    if type(word) == "string" then
+        for raw in word:gmatch("%a[%a']*") do
+            local token = normalizeToken(raw)
+            if token ~= "" then skip[token] = true end
+        end
+    end
     local source = tostring(text or "")
     for raw in source:gmatch("%a[%a']*") do
         local token = normalizeToken(raw)
-        if #token >= 2 and not STOPWORDS[token] and token ~= skip then
+        if #token >= 2 and not STOPWORDS[token] and not skip[token] then
             counts[token] = (counts[token] or 0) + 1
         end
     end
