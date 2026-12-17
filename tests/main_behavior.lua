@@ -358,6 +358,23 @@ do
     assert(plugin.current_lookup_event == nil,
         "All reused-token contexts must be consumed")
 
+    local retry_boxes = {}
+    next_id = 105
+    plugin.ui.highlight = highlight_a
+    selection_excerpt = "Preset retry context."
+    dictionary:onLookupWord("May", true, retry_boxes, highlight_a)
+    local preset_close = function() end
+    dictionary:onLookupWord("May", true, retry_boxes, nil, nil, preset_close)
+    assert(deferred_close == preset_close,
+        "Preset retry must propagate its replacement close callback")
+    captured_context = nil
+    dictionary:showDict("May", { native }, retry_boxes, nil, preset_close)
+    assert(captured_context and captured_context.id == 106
+        and captured_context.excerpt == "Preset retry context.",
+        "A preset retry with a new close callback must consume the unique pending context")
+    assert(plugin.current_lookup_event == nil,
+        "Preset retry must consume the occurrence context once")
+
     defer_lookup = false
     captured_context = "sentinel"
     plugin.current_lookup_event = {

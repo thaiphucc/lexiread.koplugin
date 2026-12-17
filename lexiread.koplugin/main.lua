@@ -73,18 +73,23 @@ local function takeLookupContext(plugin, word, boxes, token)
     local pending = plugin.pending_lookup_contexts
     local context
     if pending then
+        local token_index
         if token ~= nil then
             for index = 1, #pending do
-                local entry = pending[index]
-                if entry.token == token then
-                    if sameLookupWord(entry.word_key, word_key) then context = entry.context end
-                    table.remove(pending, index)
+                if pending[index].token == token then
+                    token_index = index
                     break
                 end
             end
+        end
+        if token_index then
+            local entry = pending[token_index]
+            if sameLookupWord(entry.word_key, word_key) then context = entry.context end
+            table.remove(pending, token_index)
         else
-            -- Legacy/direct showDict call without an invocation token: accept
-            -- only a unique match; ambiguous reused tokens must fall back.
+            -- A preset retry may propagate a new close callback for the same
+            -- unique occurrence. Accept only a unique box/word match; an
+            -- ambiguous reused token must fall back.
             local matches = {}
             for index = 1, #pending do
                 local entry = pending[index]
